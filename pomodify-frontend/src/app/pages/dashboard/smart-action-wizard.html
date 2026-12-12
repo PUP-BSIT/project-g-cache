@@ -59,7 +59,7 @@
                 <div class="plan-todos">
                   <h4>To-Do List</h4>
                   <ul>
-                    @for (todo of dualBlueprint()?.beginnerPlan?.todos; track todo) {
+                    @for (todo of dualBlueprint()?.beginnerPlan?.todos; track $index) {
                       <li>{{ todo }}</li>
                     }
                   </ul>
@@ -95,7 +95,7 @@
                 <div class="plan-todos">
                   <h4>To-Do List</h4>
                   <ul>
-                    @for (todo of dualBlueprint()?.intermediatePlan?.todos; track todo) {
+                    @for (todo of dualBlueprint()?.intermediatePlan?.todos; track $index) {
                       <li>{{ todo }}</li>
                     }
                   </ul>

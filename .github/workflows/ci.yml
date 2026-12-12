@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Validate Dockerfiles
         run: |
@@ -57,6 +59,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -88,6 +92,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -106,6 +112,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -161,10 +169,13 @@ jobs:
   build-and-test:
     name: Build and Test Docker Images
     needs: [unit-tests, integration-tests, e2e-tests]
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -211,32 +222,48 @@ jobs:
 
       - name: Test backend image
         run: |
-          echo "🧪 Testing backend container..."
-          docker run -d --name test-backend \
+          echo "🧪 Testing backend container against ephemeral PostgreSQL..."
+          docker network create ci-test-net
+          docker run -d --name ci-postgres --network ci-test-net \
+            -e POSTGRES_DB=pomodifydb \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=postgres \
+            postgres:16-alpine
+          sleep 5
+          docker run -d --name test-backend --network ci-test-net \
             -p 8081:8081 \
-            -e DB_HOST="pomodifydb.cvwkscysw9h2.ap-southeast-2.rds.amazonaws.com" \
-            -e DB_PORT="5432" \
-            -e DB_NAME="pomodifydb" \
-            -e DB_USERNAME="${{ secrets.DB_USERNAME }}" \
-            -e DB_PASSWORD="${{ secrets.DB_PASSWORD }}" \
-            -e DB_URL="jdbc:postgresql://pomodifydb.cvwkscysw9h2.ap-southeast-2.rds.amazonaws.com:5432/pomodifydb" \
-            -e JWT_SECRET="${{ secrets.JWT_SECRET }}" \
+            -e SPRING_PROFILES_ACTIVE=prod \
+            -e DB_URL="jdbc:postgresql://ci-postgres:5432/pomodifydb" \
+            -e DB_USERNAME="postgres" \
+            -e DB_PASSWORD="postgres" \
+            -e DDL_AUTO="update" \
+            -e FLYWAY_ENABLED="false" \
+            -e JWT_SECRET="ci-ephemeral-test-jwt-secret-key-at-least-64-characters-long-1234567890" \
+            -e JWT_ACCESS_EXPIRATION="900000" \
+            -e JWT_REFRESH_EXPIRATION="2592000000" \
+            -e GOOGLE_CLIENT_ID="ci-test-client-id" \
+            -e GOOGLE_CLIENT_SECRET="ci-test-client-secret" \
+            -e MANAGEMENT_HEALTH_MAIL_ENABLED="false" \
             $BACKEND_IMAGE:$TAG_PR
-          sleep 15
-          if docker ps | grep -q test-backend; then
-            echo "✅ Backend container started successfully!"
-            docker logs test-backend
-            docker stop test-backend
-            docker rm test-backend
-          else
-            echo "❌ Backend container failed to start!"
-            docker logs test-backend || true
-            exit 1
-          fi
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8081/actuator/health | grep -q '"status":"UP"'; then
+              echo "✅ Backend container started and passed health check!"
+              docker rm -f test-backend ci-postgres
+              docker network rm ci-test-net
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "❌ Backend container failed health check!"
+          docker logs test-backend || true
+          docker rm -f test-backend ci-postgres || true
+          docker network rm ci-test-net || true
+          exit 1
 
   build-and-secure:
     name: Build, SBOM, Scan & Sign
     needs: build-and-test
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     env:
       REGISTRY: ${{ secrets.DOCKER_USERNAME }}
@@ -244,6 +271,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -257,24 +286,20 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Build and push backend image (temporary tag)
+      - name: Build backend image (local before scan)
         run: |
           docker build -f pomodify-backend/Dockerfile -t $REGISTRY/pomodify-backend:$TAG_PR ./pomodify-backend
-          docker push $REGISTRY/pomodify-backend:$TAG_PR
 
-      - name: Build and push frontend image (temporary tag)
+      - name: Build frontend image (local before scan)
         run: |
           docker build -f pomodify-frontend/Dockerfile -t $REGISTRY/pomodify-frontend:$TAG_PR ./pomodify-frontend
-          docker push $REGISTRY/pomodify-frontend:$TAG_PR
 
       - name: Install Syft
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
-          syft version
+        uses: anchore/sbom-action/download-syft@v0.17.8
 
       - name: Generate SBOM for backend image
         run: |
-          syft ${{ env.REGISTRY }}/pomodify-backend:${{ env.TAG_PR }} -o spdx-json > sbom-backend.json
+          syft docker:$REGISTRY/pomodify-backend:$TAG_PR -o spdx-json > sbom-backend.json
           echo "SBOM generated successfully"
 
       - name: Upload SBOM artifact
@@ -284,22 +309,17 @@ jobs:
           path: sbom-backend.json
           retention-days: 7
 
-      - name: Install Trivy
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y wget apt-transport-https gnupg lsb-release
-          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo apt-key add -
-          echo "deb https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | sudo tee -a /etc/apt/sources.list.d/trivy.list
-          sudo apt-get update
-          sudo apt-get install -y trivy
-
-      - name: Scan backend image with Trivy
-        run: |
-          trivy image --format table --exit-code 1 --severity CRITICAL,HIGH ${{ env.REGISTRY }}/pomodify-backend:${{ env.TAG_PR }}
+      - name: Scan backend image with Trivy (before push)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: '${{ env.REGISTRY }}/pomodify-backend:${{ env.TAG_PR }}'
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
 
       - name: Generate SBOM for frontend image
         run: |
-          syft ${{ env.REGISTRY }}/pomodify-frontend:${{ env.TAG_PR }} -o spdx-json > sbom-frontend.json
+          syft docker:$REGISTRY/pomodify-frontend:$TAG_PR -o spdx-json > sbom-frontend.json
           echo "Frontend SBOM generated successfully"
 
       - name: Upload Frontend SBOM artifact
@@ -309,9 +329,18 @@ jobs:
           path: sbom-frontend.json
           retention-days: 7
 
-      - name: Scan frontend image with Trivy
+      - name: Scan frontend image with Trivy (before push)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: '${{ env.REGISTRY }}/pomodify-frontend:${{ env.TAG_PR }}'
+          format: 'table'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Push scanned images (temporary PR tag)
         run: |
-          trivy image --format table --exit-code 1 --severity CRITICAL,HIGH ${{ env.REGISTRY }}/pomodify-frontend:${{ env.TAG_PR }}
+          docker push $REGISTRY/pomodify-backend:$TAG_PR
+          docker push $REGISTRY/pomodify-frontend:$TAG_PR
 
       - name: Install cosign
         uses: sigstore/cosign-installer@v3.4.0
@@ -342,6 +371,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Determine CI Status
         id: status
@@ -381,16 +412,23 @@ jobs:
       - name: CI Failed - Generate Error Report
         if: steps.status.outputs.status == 'failure'
         id: error_report
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
         run: |
+          DELIMITER="EOF_$(openssl rand -hex 8)"
           {
-            echo 'error_report<<EOF'
+            echo "error_report<<$DELIMITER"
             echo '## ❌ CI/CD Pipeline Failed'
             echo ''
             echo '**Build Details:**'
-            echo "- PR: #${{ github.event.pull_request.number }}"
-            echo "- Branch: \`${{ github.head_ref }}\`"
-            echo "- Commit: \`${{ github.event.pull_request.head.sha }}\`"
-            echo "- Run: [${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+            printf -- '- PR: #%s\n' "$PR_NUMBER"
+            printf -- '- Branch: `%s`\n' "$HEAD_REF"
+            printf -- '- Commit: `%s`\n' "$HEAD_SHA"
+            printf -- '- Run: [%s](%s)\n' "$RUN_ID" "$RUN_URL"
             echo ''
             echo '### Failed Jobs:'
             echo ''
@@ -462,8 +500,8 @@ jobs:
             echo '**Security Scan Failed?**'
             echo '- Review Trivy scan results for vulnerable dependencies'
             echo '- Update vulnerable packages if necessary'
-            echo 'EOF'
-          } >> $GITHUB_OUTPUT
+            echo "$DELIMITER"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Issue on Failure
         if: steps.status.outputs.status == 'failure'
@@ -477,19 +515,21 @@ jobs:
               // Get error report from env var to avoid syntax errors with backticks
               const errorReport = process.env.ERROR_REPORT;
 
+              const prNumber = context.payload.pull_request?.number || context.issue?.number;
+              const prAuthor = context.payload.pull_request?.user?.login;
+
               const issue = await github.rest.issues.create({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                title: `❌ CI/CD Pipeline Failed - PR #${{ github.event.pull_request.number }}`,
+                title: `❌ CI/CD Pipeline Failed - PR #${prNumber}`,
                 body: errorReport || 'CI/CD Pipeline failed. Please check the workflow logs for details.',
                 labels: ['ci-failure', 'automated'],
-                assignees: ['${{ github.event.pull_request.user.login }}']
+                assignees: prAuthor ? [prAuthor] : []
               });
 
               console.log(`Created issue #${issue.data.number}`);
 
               // Add comment to PR linking to the issue
-              const prNumber = context.payload.pull_request?.number || context.issue?.number;
               if (prNumber) {
                 await github.rest.issues.createComment({
                   owner: context.repo.owner,

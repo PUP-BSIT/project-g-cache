@@ -327,13 +327,17 @@ public class AuthService {
     }
 
     // Refresh Tokens
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResult refreshTokens(RefreshTokensCommand command) {
 
         String refreshToken = command.refreshToken();
 
-        if (!jwtService.validateToken(command.refreshToken())) {
+        if (!jwtService.validateToken(refreshToken)) {
             throw new BadCredentialsException("Invalid refresh token");
+        }
+
+        if (revokedTokenRepository.existsByToken(refreshToken)) {
+            throw new BadCredentialsException("Refresh token has been revoked");
         }
 
         Long userId = jwtService.extractUserIdFrom(refreshToken);
@@ -344,6 +348,9 @@ public class AuthService {
         if (!user.isActive()) {
             throw new IllegalArgumentException("Inactive user cannot refresh tokens");
         }
+
+        // Revoke old refresh token on rotation
+        revokedTokenRepository.save(RevokedToken.builder().token(refreshToken).build());
 
         String newAccessToken = jwtService.generateAccessToken(user);
         String newRefreshToken = jwtService.generateRefreshToken(user);
@@ -361,12 +368,30 @@ public class AuthService {
     // Logout
     @Transactional
     public String logout(LogoutCommand command) {
-        RevokedToken revokedToken = RevokedToken.builder()
-                .token(command.token())
-                .build();
-        revokedTokenRepository.save(revokedToken);
+        if (command.token() != null && !command.token().isBlank()
+                && !revokedTokenRepository.existsByToken(command.token())) {
+            RevokedToken revokedToken = RevokedToken.builder()
+                    .token(command.token())
+                    .build();
+            revokedTokenRepository.save(revokedToken);
+        }
 
         return "Logout successful";
+    }
+
+    // Delete Account (soft-deactivate cleanly without FK violations)
+    @Transactional
+    public void deleteAccount(String userEmail) {
+        Email emailVO = Email.of(userEmail);
+        User user = userRepository.findByEmail(emailVO)
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
+        tokenRepository.findByUser(user).ifPresent(tokenRepository::delete);
+        passwordResetTokenRepository.findByUser(user).ifPresent(passwordResetTokenRepository::delete);
+
+        user.deactivate();
+        userRepository.save(user);
+        log.info("Deactivated account for user: {}", userEmail);
     }
 
     // Get Current User

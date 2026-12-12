@@ -3,6 +3,17 @@ name: Deploy to Production
 on:
   push:
     branches: ["main"]
+    paths-ignore:
+      - 'README.md'
+      - 'document/**'
+      - 'deploy-documentation/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 env:
   FRONTEND_IMAGE: ${{ secrets.DOCKER_USERNAME }}/pomodify-frontend
@@ -120,15 +131,15 @@ jobs:
             command -v docker >/dev/null 2>&1 || { echo "❌ Docker is required but not installed."; exit 1; }
             command -v psql >/dev/null 2>&1 || { echo "❌ PostgreSQL client is required but not installed."; exit 1; }
 
+            # Pull verified immutable SHA images BEFORE stopping running containers
+            echo "Pulling verified Docker images (${{ env.TAG_SHA }})..."
+            sudo docker pull "${{ env.FRONTEND_IMAGE }}:${{ env.TAG_SHA }}" || { echo "❌ Failed to pull frontend image"; exit 1; }
+            sudo docker pull "${{ env.BACKEND_IMAGE }}:${{ env.TAG_SHA }}" || { echo "❌ Failed to pull backend image"; exit 1; }
+
             # Stop old containers gracefully
             echo "Stopping old containers..."
             sudo docker stop pomodify-frontend pomodify-backend || true
             sudo docker rm pomodify-frontend pomodify-backend || true
-
-            # Pull latest images
-            echo "Pulling latest Docker images..."
-            sudo docker pull ${{ secrets.DOCKER_USERNAME }}/pomodify-frontend:latest || { echo "❌ Failed to pull frontend image"; exit 1; }
-            sudo docker pull ${{ secrets.DOCKER_USERNAME }}/pomodify-backend:latest || { echo "❌ Failed to pull backend image"; exit 1; }
 
             # Setup Firebase credentials - use existing file on server or decode from secret
             echo "Setting up Firebase credentials..."
@@ -162,7 +173,7 @@ jobs:
               --network pomodify-net \
               --restart unless-stopped \
               -p 8080:80 \
-              ${{ secrets.DOCKER_USERNAME }}/pomodify-frontend:latest || { echo "❌ Failed to start frontend container"; exit 1; }
+              "${{ env.FRONTEND_IMAGE }}:${{ env.TAG_SHA }}" || { echo "❌ Failed to start frontend container"; exit 1; }
 
             # Wait for database to be ready
             echo "Waiting for database to be ready..."
@@ -195,25 +206,25 @@ jobs:
               -v /data/pomodify/uploads:/app/uploads \
               -e JAVA_TOOL_OPTIONS="-Duser.timezone=Asia/Manila" \
               -e JAVA_OPTS="-Xms256m -Xmx512m -XX:+UseG1GC" \
-              -e SPRING_PROFILES_ACTIVE=prod \
-              -e DB_URL=jdbc:postgresql://${{ secrets.DB_HOST }}:${{ secrets.DB_PORT }}/${{ secrets.DB_NAME }}?sslmode=require \
-              -e DB_USERNAME=${{ secrets.DB_USERNAME }} \
-              -e DB_PASSWORD=${{ secrets.DB_PASSWORD }} \
-              -e DDL_AUTO=update \
-              -e SHOW_SQL=false \
-              -e JWT_SECRET=${{ secrets.JWT_SECRET }} \
-              -e JWT_ACCESS_EXPIRATION=${{ secrets.JWT_ACCESS_EXPIRATION }} \
-              -e JWT_REFRESH_EXPIRATION=${{ secrets.JWT_REFRESH_EXPIRATION }} \
-              -e GOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }} \
-              -e GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }} \
-              -e SMTP_USERNAME=${{ secrets.SMTP_USERNAME }} \
-              -e SMTP_PASSWORD=${{ secrets.SMTP_PASSWORD }} \
-              -e GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }} \
-              -e ADMIN_USERNAME=${{ secrets.ADMIN_USERNAME }} \
-              -e ADMIN_PASSWORD=${{ secrets.ADMIN_PASSWORD }} \
+              -e SPRING_PROFILES_ACTIVE="prod" \
+              -e DB_URL="jdbc:postgresql://${{ secrets.DB_HOST }}:${{ secrets.DB_PORT }}/${{ secrets.DB_NAME }}?sslmode=require" \
+              -e DB_USERNAME="${{ secrets.DB_USERNAME }}" \
+              -e DB_PASSWORD="${{ secrets.DB_PASSWORD }}" \
+              -e DDL_AUTO="update" \
+              -e SHOW_SQL="false" \
+              -e JWT_SECRET="${{ secrets.JWT_SECRET }}" \
+              -e JWT_ACCESS_EXPIRATION="${{ secrets.JWT_ACCESS_EXPIRATION }}" \
+              -e JWT_REFRESH_EXPIRATION="${{ secrets.JWT_REFRESH_EXPIRATION }}" \
+              -e GOOGLE_CLIENT_ID="${{ secrets.GOOGLE_CLIENT_ID }}" \
+              -e GOOGLE_CLIENT_SECRET="${{ secrets.GOOGLE_CLIENT_SECRET }}" \
+              -e SMTP_USERNAME="${{ secrets.SMTP_USERNAME }}" \
+              -e SMTP_PASSWORD="${{ secrets.SMTP_PASSWORD }}" \
+              -e GOOGLE_API_KEY="${{ secrets.GOOGLE_API_KEY }}" \
+              -e ADMIN_USERNAME="${{ secrets.ADMIN_USERNAME }}" \
+              -e ADMIN_PASSWORD="${{ secrets.ADMIN_PASSWORD }}" \
               $FIREBASE_ENV \
               $FIREBASE_MOUNT \
-              ${{ secrets.DOCKER_USERNAME }}/pomodify-backend:latest || { echo "❌ Failed to start backend container"; exit 1; }
+              "${{ env.BACKEND_IMAGE }}:${{ env.TAG_SHA }}" || { echo "❌ Failed to start backend container"; exit 1; }
 
             # Wait for backend to initialize and run Flyway migrations
             echo "Waiting for backend to initialize (Flyway migrations + Spring Boot startup)..."
@@ -410,18 +421,7 @@ jobs:
           echo "  Backend:  ${{ env.BACKEND_IMAGE }}:${{ env.TAG_SHA }}"
           echo ""
           echo "Service Endpoints:"
-          echo "  Frontend: http://your-domain:8080"
-          echo "  Backend:  http://your-domain:8081"
-          echo ""
-          echo "Migrations Applied: V1-V9 (Flyway)"
-          echo "  ✓ V1: Initial schema"
-          echo "  ✓ V2: User push token enabled"
-          echo "  ✓ V3: User settings table"
-          echo "  ✓ V4: User badge table"
-          echo "  ✓ V5: Timer sync fields"
-          echo "  ✓ V6: Remove tick sound"
-          echo "  ✓ V7: Remove calendar sync"
-          echo "  ✓ V8: Add auth provider"
-          echo "  ✓ V9: Pomodoro session table"
+          echo "  Frontend: https://pomodify.site"
+          echo "  Backend:  https://api.pomodify.site"
           echo ""
           echo "════════════════════════════════════════════════════════════"

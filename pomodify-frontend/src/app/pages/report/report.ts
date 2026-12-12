@@ -351,7 +351,7 @@ export class Report implements OnInit {
 
     this.focusProjects.set(projects);
 
-    // Process trends if available
+    // Process trends if available, otherwise reset
     if (trendData) {
       const trendDisplay: TrendDisplay[] = [];
       
@@ -376,15 +376,19 @@ export class Report implements OnInit {
       }
       
       this.trends.set(trendDisplay);
+    } else {
+      this.trends.set([]);
     }
 
-    // Process insights if available
+    // Process insights if available, otherwise reset
     if (insightData && insightData.length > 0) {
       const insightDisplay: InsightDisplay[] = insightData.map((insight: any) => ({
         ...insight,
         icon: this.getInsightIcon(insight.type, insight.severity),
       }));
       this.insights.set(insightDisplay);
+    } else {
+      this.insights.set([]);
     }
   }
 
@@ -395,7 +399,7 @@ export class Report implements OnInit {
     if (!period) return [];
 
     for (const session of sessions) {
-      const sessionDate = new Date(session.date);
+      const sessionDate = this.parseLocalDate(session.date);
       const isMatch = this.isSessionMatchingLabel(sessionDate, label, period, range);
 
       if (isMatch) {
@@ -418,6 +422,14 @@ export class Report implements OnInit {
     return Object.values(activityMap);
   }
 
+  private parseLocalDate(dateStr: string): Date {
+    if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      const [year, month, day] = dateStr.split('-').map(Number);
+      return new Date(year, month - 1, day);
+    }
+    return new Date(dateStr);
+  }
+
   private isSessionMatchingLabel(sessionDate: Date, label: string, period: any, range: ReportRange): boolean {
     if (range === ReportRange.WEEK) {
       // For weekly: match day name (Mon, Tue, Wed, etc.)
@@ -425,8 +437,8 @@ export class Report implements OnInit {
       const sessionDayName = dayNames[sessionDate.getDay()];
       
       // Also check if session is within the period range
-      const periodStart = new Date(period.startDate);
-      const periodEnd = new Date(period.endDate);
+      const periodStart = this.parseLocalDate(period.startDate);
+      const periodEnd = this.parseLocalDate(period.endDate);
       const sessionDateOnly = new Date(sessionDate.getFullYear(), sessionDate.getMonth(), sessionDate.getDate());
       
       return sessionDayName === label && 
@@ -436,10 +448,10 @@ export class Report implements OnInit {
     } else if (range === ReportRange.MONTH) {
       // For monthly: match day number (1, 2, 3, etc.)
       const sessionDay = sessionDate.getDate();
-      const labelDay = parseInt(label);
+      const labelDay = parseInt(label, 10);
       
       // Also check if it's the same month/year as the period
-      const periodStart = new Date(period.startDate);
+      const periodStart = this.parseLocalDate(period.startDate);
       const sameMonth = sessionDate.getMonth() === periodStart.getMonth();
       const sameYear = sessionDate.getFullYear() === periodStart.getFullYear();
       
@@ -451,7 +463,7 @@ export class Report implements OnInit {
       const sessionMonth = monthNames[sessionDate.getMonth()];
       
       // Also check if it's the same year as the period
-      const periodStart = new Date(period.startDate);
+      const periodStart = this.parseLocalDate(period.startDate);
       const sameYear = sessionDate.getFullYear() === periodStart.getFullYear();
       
       return sessionMonth === label && sameYear;

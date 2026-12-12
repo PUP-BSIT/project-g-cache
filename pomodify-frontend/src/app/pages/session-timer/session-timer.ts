@@ -64,8 +64,19 @@ export class SessionTimerComponent implements OnDestroy {
   // Store original title to restore on destroy
   private originalTitle = 'Pomodify';
 
-  // Guard to prevent duplicate notifications
+  // Guard to prevent duplicate notifications and concurrent completion processing
   private notificationSentForCurrentPhase = false;
+  private isProcessingCompletion = false;
+  private pendingTimeouts = new Set<ReturnType<typeof setTimeout>>();
+
+  private scheduleTimeout(callback: () => void, ms: number): ReturnType<typeof setTimeout> {
+    const id = setTimeout(() => {
+      this.pendingTimeouts.delete(id);
+      callback();
+    }, ms);
+    this.pendingTimeouts.add(id);
+    return id;
+  }
 
   // Auto-start functionality
   protected showAutoStartCountdown = signal(false);
@@ -285,7 +296,7 @@ export class SessionTimerComponent implements OnDestroy {
       this.nextTodoId = maxId + 1;
       
       // Auto-expand todos after DOM updates
-      setTimeout(() => this.autoExpandAllTodos(), 100);
+      this.scheduleTimeout(() => this.autoExpandAllTodos(), 100);
     } catch (e) {
       Logger.warn('[Session Timer] Failed to load todos from storage', e);
     }
@@ -326,17 +337,17 @@ export class SessionTimerComponent implements OnDestroy {
     // the event directly when emitted, avoiding race conditions with signal updates
     this.timerCompleteSubscription = this.timerSyncService.timerComplete$.subscribe(event => {
       Logger.log('🔔 Timer completion event received in session-timer:', event);
-      if (!this.notificationSentForCurrentPhase) {
-        this.notificationSentForCurrentPhase = true;
+      if (!this.notificationSentForCurrentPhase && !this.isProcessingCompletion) {
+        this.isProcessingCompletion = true;
         this.handleTimerComplete();
       }
     });
 
     // Monitor timer completion (backup check via effect)
     effect(() => {
-      if (this.timerSyncService.isTimerComplete() && !this.notificationSentForCurrentPhase) {
+      if (this.timerSyncService.isTimerComplete() && !this.notificationSentForCurrentPhase && !this.isProcessingCompletion) {
         Logger.log('⏰ Timer completion detected via effect');
-        this.notificationSentForCurrentPhase = true;
+        this.isProcessingCompletion = true;
         this.handleTimerComplete();
       }
     });
@@ -507,7 +518,24 @@ export class SessionTimerComponent implements OnDestroy {
       }
     }
     
-    // Clean up auto-start timeout
+    // Flush and clear debounced notes/todos saves
+    if (this.notesDebounceTimeout) {
+      clearTimeout(this.notesDebounceTimeout);
+      this.notesDebounceTimeout = null;
+      this.saveNotesToBackend();
+    }
+    if (this.todosDebounceTimeout) {
+      clearTimeout(this.todosDebounceTimeout);
+      this.todosDebounceTimeout = null;
+      this.saveTodosToBackend();
+    }
+
+    // Clear all pending general timeouts
+    this.pendingTimeouts.forEach(id => clearTimeout(id));
+    this.pendingTimeouts.clear();
+
+    // Clean up auto-start timeout and cancel any active countdown
+    this.autoStartCancelled = true;
     if (this.autoStartTimeoutId) {
       clearTimeout(this.autoStartTimeoutId);
       this.autoStartTimeoutId = null;
@@ -1330,7 +1358,7 @@ export class SessionTimerComponent implements OnDestroy {
         next: (updated) => {
           this.session.set(updated);
           this.timerSyncService.setRemainingSeconds(0);
-          setTimeout(() => this.goBack(), 1500);
+          this.scheduleTimeout(() => this.goBack(), 1500);
         },
         error: (err) => {
           Logger.log('[Session Timer] Complete early failed, handling locally:', err);
@@ -1340,7 +1368,7 @@ export class SessionTimerComponent implements OnDestroy {
           };
           this.session.set(completedSession);
           this.timerSyncService.setRemainingSeconds(0);
-          setTimeout(() => this.goBack(), 1500);
+          this.scheduleTimeout(() => this.goBack(), 1500);
         }
       });
     });
@@ -1352,6 +1380,7 @@ export class SessionTimerComponent implements OnDestroy {
     const actId = this.activityId();
     if (!sess || !actId) {
       Logger.warn('[Session Timer] handlePhaseComplete called but session or activityId is missing');
+      this.isProcessingCompletion = false;
       return;
     }
 
@@ -1372,6 +1401,7 @@ export class SessionTimerComponent implements OnDestroy {
       Logger.log('[Session Timer] Tab not visible - letting backend scheduler handle phase completion');
       // Stop the local timer to prevent it from going negative
       this.timerSyncService.pauseTimer();
+      this.isProcessingCompletion = false;
       return;
     }
 
@@ -1420,6 +1450,7 @@ export class SessionTimerComponent implements OnDestroy {
           this.timerSyncService.initializeTimer(latestSession, actId, this.activityTitle());
           this.isAtPhaseStart.set(true);
           this.notificationSentForCurrentPhase = true; // Backend already sent notification
+          this.isProcessingCompletion = false;
           
           // Handle completed session
           if (backendStatus === 'COMPLETED') {
@@ -1463,17 +1494,6 @@ export class SessionTimerComponent implements OnDestroy {
     // Mark that we're at the start of a new phase (button should show "Start" not "Resume")
     this.isAtPhaseStart.set(true);
     
-    // Only trigger notification if we haven't already sent one for this phase
-    // (prevents duplicate notifications when returning to page after timer completed in background)
-    if (!this.notificationSentForCurrentPhase) {
-      // Trigger notification BEFORE optimistic update so it shows the correct completed phase
-      this.triggerPhaseCompletionNotification(currentPhase as 'FOCUS' | 'BREAK' | 'LONG_BREAK');
-    }
-    
-    // Reset the notification guard for the new phase AFTER notification is sent
-    // This allows the next phase completion to trigger a notification
-    this.notificationSentForCurrentPhase = false;
-    
     // Optimistic update: immediately update the UI to show new phase
     // Use IN_PROGRESS status but timer is not running (controlled by frontend)
     const optimisticSession: PomodoroSession = {
@@ -1497,12 +1517,32 @@ export class SessionTimerComponent implements OnDestroy {
 
     this.sessionService.completePhase(actId, sess.id).subscribe({
       next: (updated) => {
+        this.isProcessingCompletion = false;
         Logger.log('📥 Backend response for completePhase:', {
           status: updated.status,
           currentPhase: updated.currentPhase,
           remainingPhaseSeconds: updated.remainingPhaseSeconds,
           cyclesCompleted: updated.cyclesCompleted
         });
+        
+        // If session is now completed, trigger ONLY the session completion notification
+        if (updated.status === 'COMPLETED') {
+          Logger.log('🎉 Session completed - triggering session completion notification');
+          this.session.set(updated);
+          this.timerSyncService.updateFromSession(updated);
+          this.timerSyncService.setRemainingSeconds(0);
+          if (!this.notificationSentForCurrentPhase) {
+            this.notificationSentForCurrentPhase = true;
+            this.triggerSessionCompletionNotification();
+          }
+          return;
+        }
+
+        // Normal phase completion: trigger phase notification exactly once, then reset guard for next phase
+        if (!this.notificationSentForCurrentPhase) {
+          this.triggerPhaseCompletionNotification(currentPhase as 'FOCUS' | 'BREAK' | 'LONG_BREAK');
+        }
+        this.notificationSentForCurrentPhase = false;
         
         // Sync with backend response - backend determines the actual next phase (BREAK vs LONG_BREAK)
         const syncedSession: PomodoroSession = {
@@ -1527,22 +1567,20 @@ export class SessionTimerComponent implements OnDestroy {
           this.timerSyncService.setRemainingSeconds(fallbackDuration);
         }
         
-        // If session is now completed, show completion message
-        if (updated.status === 'COMPLETED') {
-          Logger.log('🎉 Session completed - triggering session completion notification');
-          this.session.set(updated);
-          this.timerSyncService.setRemainingSeconds(0);
-          this.triggerSessionCompletionNotification();
-          return;
-        }
-        
         // Check auto-start settings and start next phase if enabled
         // Use the actual phase from backend response
         const actualNextPhase = updated.currentPhase as 'FOCUS' | 'BREAK' | 'LONG_BREAK';
         this.checkAndAutoStartNextPhase(actualNextPhase);
       },
       error: (err) => {
+        this.isProcessingCompletion = false;
         Logger.log('[Session Timer] Complete phase failed, optimistic update already applied:', err);
+
+        // Fallback notification when backend call fails
+        if (!this.notificationSentForCurrentPhase) {
+          this.triggerPhaseCompletionNotification(currentPhase as 'FOCUS' | 'BREAK' | 'LONG_BREAK');
+        }
+        this.notificationSentForCurrentPhase = false;
         
         // Still check auto-start even if backend fails
         this.checkAndAutoStartNextPhase(nextPhase);
@@ -1568,10 +1606,14 @@ export class SessionTimerComponent implements OnDestroy {
     
     if (shouldAutoStart) {
       Logger.log(`[Session Timer] Auto-starting ${nextPhase} phase based on settings`);
+      if (this.autoStartTimeoutId) {
+        clearTimeout(this.autoStartTimeoutId);
+      }
       // Use a short delay to let UI update, then auto-start
-      setTimeout(() => {
+      this.autoStartTimeoutId = setTimeout(() => {
+        this.autoStartTimeoutId = null;
         this.startPhase();
-      }, 500);
+      }, 500) as unknown as number;
     } else {
       Logger.log(`[Session Timer] Auto-start disabled for ${nextPhase}, waiting for user input`);
     }
@@ -1616,33 +1658,33 @@ export class SessionTimerComponent implements OnDestroy {
       // Handle other HTTP errors with auto-clearing messages
       if (err.status === 403) {
         this.error.set('You do not have permission to perform this action.');
-        setTimeout(() => this.error.set(null), 5000);
+        this.scheduleTimeout(() => this.error.set(null), 5000);
         return;
       }
       
       if (err.status >= 500) {
         this.error.set('Server error. Please try again later.');
-        setTimeout(() => this.error.set(null), 5000);
+        this.scheduleTimeout(() => this.error.set(null), 5000);
         return;
       }
       
       if (err.status === 404) {
         this.error.set('Session not found. It may have been deleted.');
-        setTimeout(() => this.error.set(null), 5000);
+        this.scheduleTimeout(() => this.error.set(null), 5000);
         return;
       }
       
       // Generic HTTP error
       const errorMessage = err.error?.message || err.message || `Failed to ${operation}`;
       this.error.set(errorMessage);
-      setTimeout(() => this.error.set(null), 5000);
+      this.scheduleTimeout(() => this.error.set(null), 5000);
       return;
     }
     
     // Non-HTTP error
     const errorMessage = err?.message || `Failed to ${operation}`;
     this.error.set(errorMessage);
-    setTimeout(() => this.error.set(null), 5000);
+    this.scheduleTimeout(() => this.error.set(null), 5000);
   }
 
   /* -------------------- NOTES AND TODOS -------------------- */

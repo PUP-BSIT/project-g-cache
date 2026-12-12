@@ -15,9 +15,23 @@
 ehthumbs.db
 Thumbs.db
 
-# Logs
+# Logs & test outputs
 *.log
 npm-debug.log*
+test-output.txt
+test-results.txt
+test_results.txt
+playwright-report/
+test-results/
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+!.env.local.example
+*.pem
+*.key
+firebase-key.json
 
 # Frontend dependencies (if added later)
 node_modules/

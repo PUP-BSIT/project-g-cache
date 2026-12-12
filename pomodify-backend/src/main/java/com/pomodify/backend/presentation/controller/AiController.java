@@ -28,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -49,16 +50,15 @@ public class AiController {
      * ================================================================================== */
 
     private Long getUserId(Jwt jwt) {
-        // Fallback for dev/testing if JWT is missing, ideally handle via Security Context
-        if (jwt == null) return 1L; 
-        
+        if (jwt == null) {
+            throw new AuthenticationCredentialsNotFoundException("Unauthorized: missing JWT");
+        }
         Object claim = jwt.getClaim("user");
-        if (claim instanceof Integer i) return i.longValue();
-        if (claim instanceof Long l) return l;
+        if (claim instanceof Number n) return n.longValue();
         if (claim instanceof String s) {
             try { return Long.parseLong(s); } catch (NumberFormatException ignored) {}
         }
-        return 1L;
+        throw new AuthenticationCredentialsNotFoundException("Unauthorized: invalid user claim");
     }
 
     /* ==================================================================================

@@ -1,5 +1,4 @@
 import { Injectable, inject } from '@angular/core';
-import { API } from '../config/api.config';
 import { Router, CanActivateFn, ActivatedRouteSnapshot, RouterStateSnapshot } from '@angular/router';
 import { Auth } from '../services/auth';
 
@@ -9,58 +8,53 @@ import { Auth } from '../services/auth';
 export class AuthGuardService {
   private router = inject(Router);
   private auth = inject(Auth);
-  private static profileChecked = false;
+  private profileCheckPromise: Promise<boolean> | null = null;
+
+  private checkAuth(): Promise<boolean> {
+    if (!this.profileCheckPromise) {
+      this.profileCheckPromise = this.auth.fetchAndStoreUserProfile()
+        .then(() => true)
+        .catch(() => false)
+        .finally(() => {
+          this.profileCheckPromise = null;
+        });
+    }
+    return this.profileCheckPromise;
+  }
 
   async canActivate(): Promise<boolean> {
-    if (AuthGuardService.profileChecked) {
-      // Prevent infinite loop
-      return false;
-    }
-    AuthGuardService.profileChecked = true;
-    try {
-      await this.auth.fetchAndStoreUserProfile();
-      AuthGuardService.profileChecked = false;
+    const isAuthenticated = await this.checkAuth();
+    if (isAuthenticated) {
       return true;
-    } catch (e) {
-      AuthGuardService.profileChecked = false;
-      // Redirect to login page if not authenticated
-      this.router.navigate(['/login']);
-      return false;
     }
+    // Redirect to login page if not authenticated
+    this.router.navigate(['/login']);
+    return false;
   }
 
   async canActivatePublic(state: RouterStateSnapshot): Promise<boolean> {
-    // If we've already checked the profile recently, don't check again to avoid loops
-    if (AuthGuardService.profileChecked) {
-      return true;
-    }
-
-    try {
-      AuthGuardService.profileChecked = true;
-      await this.auth.fetchAndStoreUserProfile();
-      AuthGuardService.profileChecked = false;
+    const isAuthenticated = await this.checkAuth();
+    if (isAuthenticated) {
       this.router.navigate(['/dashboard']);
       return false;
-    } catch (e) {
-      // User is not logged in
-      AuthGuardService.profileChecked = false;
-      
-      // "The Permanent Flag" Logic
-      const hasLoggedInBefore = localStorage.getItem('has_logged_in_before') === 'true';
-      const targetUrl = state.url;
-      const navigation = this.router.getCurrentNavigation();
-      const skipRedirect = navigation?.extras?.state?.['skipRedirect'] === true;
-      
-      // If user has logged in before, and is visiting Landing ('/')
-      // Redirect to Login instead of showing Landing
-      // UNLESS we explicitly skipped the redirect (e.g. clicking "Back" from Login)
-      if (hasLoggedInBefore && targetUrl === '/' && !skipRedirect) {
-        this.router.navigate(['/login']);
-        return false;
-      }
-
-      return true;
     }
+
+    // User is not logged in
+    // "The Permanent Flag" Logic
+    const hasLoggedInBefore = localStorage.getItem('has_logged_in_before') === 'true';
+    const targetUrl = state.url;
+    const navigation = this.router.getCurrentNavigation();
+    const skipRedirect = navigation?.extras?.state?.['skipRedirect'] === true;
+
+    // If user has logged in before, and is visiting Landing ('/')
+    // Redirect to Login instead of showing Landing
+    // UNLESS we explicitly skipped the redirect (e.g. clicking "Back" from Login)
+    if (hasLoggedInBefore && targetUrl === '/' && !skipRedirect) {
+      this.router.navigate(['/login']);
+      return false;
+    }
+
+    return true;
   }
 }
 

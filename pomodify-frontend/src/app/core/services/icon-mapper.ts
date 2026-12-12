@@ -181,7 +181,7 @@ export class IconMapper {
     'Study': ['fa-book', 'fa-book-open', 'fa-calculator', 'fa-flask', 'fa-microscope', 'fa-graduation-cap'],
     'Design': ['fa-palette', 'fa-paintbrush', 'fa-pen-ruler', 'fa-image', 'fa-film', 'fa-camera'],
     'Work': ['fa-briefcase', 'fa-chart-line', 'fa-presentation', 'fa-tasks', 'fa-folder', 'fa-handshake'],
-    'Health': ['fa-dumbbell', 'fa-heart-pulse', 'fa-person-running', 'fa-utensils', 'fa-spa', 'fa-yoga'],
+    'Health': ['fa-dumbbell', 'fa-heart-pulse', 'fa-person-running', 'fa-utensils', 'fa-spa', 'fa-person-hiking'],
     'Creative': ['fa-palette', 'fa-music', 'fa-camera', 'fa-pen-fancy', 'fa-paintbrush', 'fa-sparkles'],
     'Business': ['fa-briefcase', 'fa-chart-pie', 'fa-coins', 'fa-megaphone', 'fa-people-group', 'fa-handshake'],
     'Science': ['fa-flask', 'fa-microscope', 'fa-flask-vial', 'fa-brain', 'fa-database', 'fa-chart-bar'],
@@ -256,6 +256,9 @@ export class IconMapper {
    */
   getFullIconClasses(activityName: string, category?: string): string {
     const iconName = this.getIconClass(activityName, category);
+    if (iconName.startsWith('fa-solid') || iconName.startsWith('fa-brands')) {
+      return iconName;
+    }
     return `fa-solid ${iconName}`;
   }
 

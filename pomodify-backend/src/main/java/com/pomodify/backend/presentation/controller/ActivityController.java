@@ -24,6 +24,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -41,15 +42,14 @@ public class ActivityController {
     /* -------------------- HELPER -------------------- */
     private Long getUserId(Jwt jwt) {
         if (jwt == null) {
-            return 1L; // Dev mode fallback
+            throw new AuthenticationCredentialsNotFoundException("Unauthorized: missing JWT");
         }
         Object claim = jwt.getClaim("user");
-        if (claim instanceof Integer i) return i.longValue();
-        if (claim instanceof Long l) return l;
+        if (claim instanceof Number n) return n.longValue();
         if (claim instanceof String s) {
             try { return Long.parseLong(s); } catch (NumberFormatException ignored) {}
         }
-        return 1L; // Fallback
+        throw new AuthenticationCredentialsNotFoundException("Unauthorized: invalid user claim");
     }
 
     /* -------------------- CREATE -------------------- */

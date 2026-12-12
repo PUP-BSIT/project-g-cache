@@ -31,6 +31,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import java.io.IOException;
+import java.net.URI;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -62,6 +65,45 @@ public class AuthController {
     log.info("Set-Cookie header for refreshToken set (30 days)");
     }
 
+    private static final Set<String> ALLOWED_ORIGINS = Set.of(
+            "https://pomodify.site",
+            "https://www.pomodify.site",
+            "http://localhost:4200",
+            "http://127.0.0.1:4200"
+    );
+
+    @Value("${app.site.base-url:https://pomodify.site}")
+    private String defaultSiteBaseUrl;
+
+    private String resolveSafeBaseUrl(String origin, String referer) {
+        String candidate = null;
+        if (origin != null && !origin.isBlank()) {
+            candidate = origin.trim();
+        } else if (referer != null && !referer.isBlank()) {
+            try {
+                URI uri = URI.create(referer.trim());
+                if (("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                        && uri.getHost() != null) {
+                    candidate = uri.getScheme().toLowerCase() + "://" + uri.getAuthority();
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Malformed Referer header; fall back to default
+            }
+        }
+        if (candidate != null) {
+            if (candidate.endsWith("/")) {
+                candidate = candidate.substring(0, candidate.length() - 1);
+            }
+            if (ALLOWED_ORIGINS.contains(candidate)
+                    || (defaultSiteBaseUrl != null && candidate.equalsIgnoreCase(defaultSiteBaseUrl))) {
+                return candidate;
+            }
+        }
+        return (defaultSiteBaseUrl != null && !defaultSiteBaseUrl.isBlank())
+                ? defaultSiteBaseUrl
+                : "https://pomodify.site";
+    }
+
     private final AuthService authService;
     private final JwtService jwtService;
     private final ProfilePictureService profilePictureService;
@@ -84,7 +126,7 @@ public class AuthController {
                 .password(request.password())
                 .build();
 
-        String baseUrl = (origin != null) ? origin : (referer != null ? referer.split("/", 4)[0] + "//" + referer.split("/", 4)[2] : null);
+        String baseUrl = resolveSafeBaseUrl(origin, referer);
         UserResponse response = UserMapper.toUserResponse(authService.registerUser(command, baseUrl));
 
         log.info("User registered successfully: {}", request.email());
@@ -121,19 +163,24 @@ public class AuthController {
         );
         response.setHeader("Set-Cookie", clearAccessToken);
         response.addHeader("Set-Cookie", clearRefreshToken);
-        // Optionally, invalidate the token in backend if present
-        String token = null;
+        // Invalidate accessToken (Bearer header or cookie) and refreshToken cookie if present
+        String bearerToken = null;
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            bearerToken = authHeader.substring(7);
+        }
+        if (bearerToken != null && !bearerToken.isEmpty()) {
+            authService.logout(LogoutCommand.builder().token(bearerToken).build());
+        }
         if (request.getCookies() != null) {
             for (Cookie cookie : request.getCookies()) {
-                if ("accessToken".equals(cookie.getName())) {
-                    token = cookie.getValue();
-                    break;
+                if (("accessToken".equals(cookie.getName()) || "refreshToken".equals(cookie.getName()))
+                        && cookie.getValue() != null && !cookie.getValue().isEmpty()) {
+                    if (!cookie.getValue().equals(bearerToken)) {
+                        authService.logout(LogoutCommand.builder().token(cookie.getValue()).build());
+                    }
                 }
             }
-        }
-        if (token != null && !token.isEmpty()) {
-            LogoutCommand command = LogoutCommand.builder().token(token).build();
-            authService.logout(command);
         }
         log.info("User logged out and cookies cleared");
         return ResponseEntity.ok(
@@ -191,7 +238,7 @@ public class AuthController {
     @Operation(summary = "Request password reset")
     public ResponseEntity<Void> forgotPassword(@RequestBody @Valid ForgotPasswordRequest request, @RequestHeader(value = "Origin", required = false) String origin, @RequestHeader(value = "Referer", required = false) String referer) {
         log.info("Forgot password request for: {}", request.email());
-        String baseUrl = (origin != null) ? origin : (referer != null ? referer.split("/", 4)[0] + "//" + referer.split("/", 4)[2] : null);
+        String baseUrl = resolveSafeBaseUrl(origin, referer);
         authService.forgotPassword(request.email(), baseUrl);
         return ResponseEntity.ok().build();
     }
@@ -200,7 +247,7 @@ public class AuthController {
     @Operation(summary = "Request password reset via backup email")
     public ResponseEntity<Void> forgotPasswordViaBackupEmail(@RequestBody @Valid ForgotPasswordBackupEmailRequest request, @RequestHeader(value = "Origin", required = false) String origin, @RequestHeader(value = "Referer", required = false) String referer) {
         log.info("Forgot password via backup email request for: {}", request.email());
-        String baseUrl = (origin != null) ? origin : (referer != null ? referer.split("/", 4)[0] + "//" + referer.split("/", 4)[2] : null);
+        String baseUrl = resolveSafeBaseUrl(origin, referer);
         authService.forgotPasswordViaBackupEmail(request.email(), request.backupEmail(), baseUrl);
         return ResponseEntity.ok().build();
     }
@@ -316,7 +363,7 @@ public class AuthController {
     @Operation(summary = "Resend verification email")
     public ResponseEntity<Void> resendVerification(@RequestBody @Valid ResendVerificationRequest request, @RequestHeader(value = "Origin", required = false) String origin, @RequestHeader(value = "Referer", required = false) String referer) {
         log.info("Resend verification request for: {}", request.email());
-        String baseUrl = (origin != null) ? origin : (referer != null ? referer.split("/", 4)[0] + "//" + referer.split("/", 4)[2] : null);
+        String baseUrl = resolveSafeBaseUrl(origin, referer);
         authService.resendVerificationEmail(request.email(), baseUrl);
         return ResponseEntity.ok().build();
     }
@@ -463,8 +510,15 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         log.info("Delete account request for user: {}", email);
-        // TODO: Restore deleteAccount method in AuthService
-        // authService.deleteAccount(email);
+        authService.deleteAccount(email);
+        authService.logout(LogoutCommand.builder().token(token).build());
+        if (httpRequest.getCookies() != null) {
+            for (Cookie cookie : httpRequest.getCookies()) {
+                if ("refreshToken".equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isEmpty()) {
+                    authService.logout(LogoutCommand.builder().token(cookie.getValue()).build());
+                }
+            }
+        }
         
         // Clear cookies after account deletion
         String clearAccessToken = String.format(

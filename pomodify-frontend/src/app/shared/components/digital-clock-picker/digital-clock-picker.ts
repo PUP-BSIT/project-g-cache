@@ -1,4 +1,4 @@
-import { Component, input, model, computed, effect, AfterViewInit, ViewChild, ElementRef, signal } from '@angular/core';
+import { Component, input, model, computed, effect, AfterViewInit, OnDestroy, ViewChild, ElementRef, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Logger } from '../../../core/services/logger.service';
@@ -364,7 +364,7 @@ export interface TimePickerConstraints {
     }
   `]
 })
-export class DigitalClockPickerComponent implements AfterViewInit {
+export class DigitalClockPickerComponent implements AfterViewInit, OnDestroy {
   // ModelSignal for two-way binding
   time = model.required<{ minutes: number; seconds: number }>();
   
@@ -397,9 +397,14 @@ export class DigitalClockPickerComponent implements AfterViewInit {
     return Array.from({ length: max - min + 1 }, (_, i) => min + i);
   });
 
-  // Scroll debounce timers
-  private minutesScrollTimeout: any;
-  private secondsScrollTimeout: any;
+  // Scroll debounce timers and listeners
+  private minutesScrollTimeout: ReturnType<typeof setTimeout> | null = null;
+  private secondsScrollTimeout: ReturnType<typeof setTimeout> | null = null;
+  private setupListenersTimeout: ReturnType<typeof setTimeout> | null = null;
+  private scrollToSelectedTimeout: ReturnType<typeof setTimeout> | null = null;
+  private focusTimeout: ReturnType<typeof setTimeout> | null = null;
+  private minutesScrollListener: (() => void) | null = null;
+  private secondsScrollListener: (() => void) | null = null;
   private isInitialScroll = true;
 
   // Editing state
@@ -424,7 +429,8 @@ export class DigitalClockPickerComponent implements AfterViewInit {
     if (!this.isEditable()) return;
     if (min === this.time().minutes) {
       this.editingMinutes.set(true);
-      setTimeout(() => this.minutesInputRef?.nativeElement.focus(), 50);
+      if (this.focusTimeout) clearTimeout(this.focusTimeout);
+      this.focusTimeout = setTimeout(() => this.minutesInputRef?.nativeElement.focus(), 50);
     } else {
       this.selectMinute(min);
     }
@@ -434,7 +440,8 @@ export class DigitalClockPickerComponent implements AfterViewInit {
     if (!this.isEditable()) return;
     if (sec === this.time().seconds) {
       this.editingSeconds.set(true);
-      setTimeout(() => this.secondsInputRef?.nativeElement.focus(), 50);
+      if (this.focusTimeout) clearTimeout(this.focusTimeout);
+      this.focusTimeout = setTimeout(() => this.secondsInputRef?.nativeElement.focus(), 50);
     } else {
       this.selectSecond(sec);
     }
@@ -496,7 +503,8 @@ export class DigitalClockPickerComponent implements AfterViewInit {
     this.finishEditMinutes();
     // Start editing seconds
     this.editingSeconds.set(true);
-    setTimeout(() => this.secondsInputRef?.nativeElement.focus(), 50);
+    if (this.focusTimeout) clearTimeout(this.focusTimeout);
+    this.focusTimeout = setTimeout(() => this.secondsInputRef?.nativeElement.focus(), 50);
   }
 
   onTabFromSeconds() {
@@ -508,31 +516,64 @@ export class DigitalClockPickerComponent implements AfterViewInit {
     this.scrollToSelected();
     
     // Add scroll listeners to detect scroll-based selection
-    setTimeout(() => {
+    this.setupListenersTimeout = setTimeout(() => {
       this.setupScrollListeners();
       this.isInitialScroll = false;
     }, 200);
   }
 
+  ngOnDestroy() {
+    if (this.minutesScrollRef && this.minutesScrollListener) {
+      this.minutesScrollRef.nativeElement.removeEventListener('scroll', this.minutesScrollListener);
+      this.minutesScrollListener = null;
+    }
+    if (this.secondsScrollRef && this.secondsScrollListener) {
+      this.secondsScrollRef.nativeElement.removeEventListener('scroll', this.secondsScrollListener);
+      this.secondsScrollListener = null;
+    }
+    if (this.minutesScrollTimeout) {
+      clearTimeout(this.minutesScrollTimeout);
+      this.minutesScrollTimeout = null;
+    }
+    if (this.secondsScrollTimeout) {
+      clearTimeout(this.secondsScrollTimeout);
+      this.secondsScrollTimeout = null;
+    }
+    if (this.setupListenersTimeout) {
+      clearTimeout(this.setupListenersTimeout);
+      this.setupListenersTimeout = null;
+    }
+    if (this.scrollToSelectedTimeout) {
+      clearTimeout(this.scrollToSelectedTimeout);
+      this.scrollToSelectedTimeout = null;
+    }
+    if (this.focusTimeout) {
+      clearTimeout(this.focusTimeout);
+      this.focusTimeout = null;
+    }
+  }
+
   private setupScrollListeners() {
     if (this.minutesScrollRef) {
-      this.minutesScrollRef.nativeElement.addEventListener('scroll', () => {
+      this.minutesScrollListener = () => {
         if (this.isInitialScroll) return;
-        clearTimeout(this.minutesScrollTimeout);
+        if (this.minutesScrollTimeout) clearTimeout(this.minutesScrollTimeout);
         this.minutesScrollTimeout = setTimeout(() => {
           this.detectMinuteFromScroll();
         }, 100);
-      });
+      };
+      this.minutesScrollRef.nativeElement.addEventListener('scroll', this.minutesScrollListener);
     }
 
     if (this.secondsScrollRef) {
-      this.secondsScrollRef.nativeElement.addEventListener('scroll', () => {
+      this.secondsScrollListener = () => {
         if (this.isInitialScroll) return;
-        clearTimeout(this.secondsScrollTimeout);
+        if (this.secondsScrollTimeout) clearTimeout(this.secondsScrollTimeout);
         this.secondsScrollTimeout = setTimeout(() => {
           this.detectSecondFromScroll();
         }, 100);
-      });
+      };
+      this.secondsScrollRef.nativeElement.addEventListener('scroll', this.secondsScrollListener);
     }
   }
 
@@ -583,7 +624,8 @@ export class DigitalClockPickerComponent implements AfterViewInit {
   }
 
   private scrollToSelected() {
-    setTimeout(() => {
+    if (this.scrollToSelectedTimeout) clearTimeout(this.scrollToSelectedTimeout);
+    this.scrollToSelectedTimeout = setTimeout(() => {
       if (this.minutesScrollRef) {
         const minuteElement = this.minutesScrollRef.nativeElement
           .querySelector('.digit-option.selected') as HTMLElement;

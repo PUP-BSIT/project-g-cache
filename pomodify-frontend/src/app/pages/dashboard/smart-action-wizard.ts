@@ -54,6 +54,7 @@ export class SmartActionWizardComponent implements AfterViewInit {
   previousSuggestions = signal<string[]>([]);
   
   private pollingIntervalMs = 1000;
+  private maxPollingAttempts = 60;
   private pollingSubscription: Subscription | null = null;
 
   constructor(private http: HttpClient, private destroyRef: DestroyRef) {}
@@ -99,12 +100,26 @@ export class SmartActionWizardComponent implements AfterViewInit {
     this.pollingSubscription?.unsubscribe();
     
     let isComplete = false;
+    let attempts = 0;
     
     this.pollingSubscription = timer(0, this.pollingIntervalMs)
       .pipe(
         takeWhile(() => !isComplete),
-        switchMap(() => this.http.get<DualBlueprintResponse>(API.AI.GET_DUAL_PREVIEW_ASYNC_RESULT(requestId), { observe: 'response' })),
-        catchError(() => of(null)),
+        switchMap(() => {
+          attempts++;
+          if (attempts > this.maxPollingAttempts) {
+            isComplete = true;
+            this.error.set('Plan generation timed out. Please try again.');
+            this.state.set('error');
+            return of(null);
+          }
+          return this.http.get<DualBlueprintResponse>(
+            API.AI.GET_DUAL_PREVIEW_ASYNC_RESULT(requestId),
+            { observe: 'response' }
+          ).pipe(
+            catchError(() => of(null))
+          );
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((response) => {

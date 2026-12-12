@@ -111,11 +111,18 @@ public class ProfilePictureService {
     }
 
     public byte[] getProfilePicture(String fileName) throws IOException {
-        Path filePath = Paths.get(uploadDir).resolve(fileName);
-        if (!Files.exists(filePath)) {
+        if (fileName == null || fileName.isBlank()) {
+            throw new IllegalArgumentException("Invalid file path");
+        }
+        Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Path resolved = uploadPath.resolve(fileName).normalize();
+        if (!resolved.startsWith(uploadPath)) {
+            throw new IllegalArgumentException("Invalid file path");
+        }
+        if (!Files.exists(resolved)) {
             throw new IllegalArgumentException("Profile picture not found");
         }
-        return Files.readAllBytes(filePath);
+        return Files.readAllBytes(resolved);
     }
 
     public String getContentType(String fileName) {

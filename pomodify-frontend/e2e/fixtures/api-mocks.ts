@@ -8,8 +8,13 @@ import { test as base, Page } from '@playwright/test';
 // Mock data
 const mockUser = {
   id: 1,
+  firstName: 'Test',
+  lastName: 'User',
   email: 'test@example.com',
   name: 'Test User',
+  profilePictureUrl: null,
+  backupEmail: null,
+  isEmailVerified: true,
   createdAt: new Date().toISOString(),
 };
 
@@ -20,19 +25,24 @@ const mockAuthResponse = {
 };
 
 const mockDashboardData = {
+  currentStreak: 3,
+  bestStreak: 7,
+  totalActivities: 2,
   totalSessions: 5,
-  totalFocusTime: 120,
-  todaySessions: 2,
-  todayFocusTime: 45,
+  focusHoursToday: 0.75,
+  focusHoursThisWeek: 2.0,
+  focusHoursAllTime: 12.5,
+  focusHours: 2.0,
   recentSessions: [
     {
       id: 1,
+      activityId: 1,
       activityName: 'Test Activity',
-      duration: 25,
       completedAt: new Date().toISOString(),
+      cyclesCompleted: 4,
+      focusHours: 1.67,
     },
   ],
-  focusHours: 2.0,
 };
 
 const mockActivities = {
@@ -66,13 +76,16 @@ const mockSessions = {
   message: 'Sessions retrieved successfully',
   sessions: [
     {
-      sessionId: 1,
+      id: 1,
       activityId: 1,
       sessionType: 'CLASSIC',
+      status: 'COMPLETED',
       focusTimeInMinutes: 25,
       breakTimeInMinutes: 5,
       cycles: 4,
-      status: 'COMPLETED',
+      currentPhase: 'FOCUS',
+      cyclesCompleted: 4,
+      note: null,
       createdAt: new Date().toISOString(),
     },
   ],
@@ -80,6 +93,16 @@ const mockSessions = {
   totalPages: 1,
   totalItems: 1,
 };
+
+const mockBadges = [
+  {
+    id: 1,
+    name: 'First Steps',
+    milestoneDays: 3,
+    dateAwarded: new Date().toISOString(),
+    imageUrl: 'assets/images/badge-1.png',
+  },
+];
 
 const mockReports = {
   summary: {
@@ -248,6 +271,16 @@ async function setupApiMocks(page: Page) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify(mockCategories),
+      });
+    }
+
+    // Badges endpoint
+    if (url.includes('/api/v2/badges')) {
+      console.log('[MOCK] Badges: returning mock data');
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockBadges),
       });
     }
 

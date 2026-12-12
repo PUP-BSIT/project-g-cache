@@ -21,6 +21,8 @@ export class FcmService {
   private app: any = null;
   private fcmToken$ = new BehaviorSubject<string | null>(null);
   private messageSubject = new Subject<any>();
+  private isInitialized = false;
+  private messageListenerRegistered = false;
 
   get messages$() {
     return this.messageSubject.asObservable();
@@ -47,6 +49,11 @@ export class FcmService {
   }
 
 async initializeFCM(): Promise<void> {
+    if (this.isInitialized) {
+      Logger.log('🔔 FCM already initialized, skipping duplicate initialization');
+      return;
+    }
+
     try {
       Logger.log('🔔 Starting FCM initialization...');
       
@@ -134,12 +141,16 @@ async initializeFCM(): Promise<void> {
         const response = await firstValueFrom(this.registerToken(token));
         Logger.log('✅ Token registered with backend successfully:', response);
         
-        // Listen for foreground messages
-        onMessage(messaging, (payload: any) => {
-          Logger.log('📨 Foreground FCM message:', payload);
-          this.messageSubject.next(payload);
-        });
+        // Listen for foreground messages (register once)
+        if (!this.messageListenerRegistered) {
+          this.messageListenerRegistered = true;
+          onMessage(messaging, (payload: any) => {
+            Logger.log('📨 Foreground FCM message:', payload);
+            this.messageSubject.next(payload);
+          });
+        }
         
+        this.isInitialized = true;
         Logger.log('🎉 FCM initialization completed successfully!');
         
       } catch (firebaseError: any) {

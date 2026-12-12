@@ -21,11 +21,21 @@ export const authTokenInterceptor: HttpInterceptorFn = (
     return next(request);
   }
 
-  // Don't check refresh for auth endpoints (login, register, refresh, etc.)
-  // This prevents circular dependencies and unnecessary checks
-  const isAuthEndpoint = request.url.includes('/api/v2/auth/');
+  // Don't check refresh for public auth endpoints (login, register, refresh, etc.)
+  // Do NOT skip authenticated endpoints like /api/v2/auth/users/me
+  const publicAuthRoutes = [
+    '/auth/login',
+    '/auth/register',
+    '/auth/refresh',
+    '/auth/logout',
+    '/auth/forgot-password',
+    '/auth/reset-password',
+    '/auth/verify',
+    '/auth/oauth2'
+  ];
+  const isPublicAuthEndpoint = publicAuthRoutes.some(route => request.url.includes(route));
   
-  if (isAuthEndpoint) {
+  if (isPublicAuthEndpoint) {
     return next(request);
   }
 

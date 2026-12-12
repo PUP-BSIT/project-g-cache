@@ -2,11 +2,17 @@ package com.pomodify.backend.presentation.controller;
 
 import com.pomodify.backend.application.dto.AdminUserDto;
 import com.pomodify.backend.application.service.AdminService;
+import com.pomodify.backend.application.service.JwtService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -17,17 +23,34 @@ import java.util.Map;
 public class AdminController {
 
     private final AdminService adminService;
+    private final JwtService jwtService;
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
+    public ResponseEntity<?> login(@RequestBody Map<String, String> credentials,
+                                   HttpServletRequest request,
+                                   HttpServletResponse response) {
         String username = credentials.get("username");
         String password = credentials.get("password");
 
         if (adminService.validateAdminCredentials(username, password)) {
             log.info("Admin login successful for user: {}", username);
+            String token = jwtService.generateAdminToken(username);
+
+            boolean isSecure = request.isSecure()
+                    || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"));
+            ResponseCookie cookie = ResponseCookie.from("accessToken", token)
+                    .httpOnly(true)
+                    .secure(isSecure)
+                    .path("/")
+                    .sameSite(isSecure ? "None" : "Lax")
+                    .maxAge(Duration.ofHours(1))
+                    .build();
+            response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+
             return ResponseEntity.ok(Map.of(
                 "success", true,
-                "message", "Admin login successful"
+                "message", "Admin login successful",
+                "token", token
             ));
         }
 

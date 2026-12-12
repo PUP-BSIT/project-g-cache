@@ -6,9 +6,13 @@ import com.pomodify.backend.domain.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -18,15 +22,37 @@ import java.util.stream.Collectors;
 public class AdminService {
 
     private final UserRepository userRepository;
+    private final Environment environment;
 
     @Value("${ADMIN_USERNAME:admin}")
     private String adminUsername;
 
-    @Value("${ADMIN_PASSWORD:admin123}")
+    @Value("${ADMIN_PASSWORD:}")
     private String adminPassword;
 
     public boolean validateAdminCredentials(String username, String password) {
-        return adminUsername.equals(username) && adminPassword.equals(password);
+        if (username == null || password == null) {
+            return false;
+        }
+        String effectivePassword = adminPassword;
+        if (effectivePassword == null || effectivePassword.isBlank()) {
+            if (environment != null && environment.acceptsProfiles(Profiles.of("prod"))) {
+                log.error("ADMIN_PASSWORD is not configured in production; rejecting admin login.");
+                return false;
+            }
+            effectivePassword = "admin123";
+        }
+        return constantTimeEquals(adminUsername, username) && constantTimeEquals(effectivePassword, password);
+    }
+
+    private boolean constantTimeEquals(String a, String b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                a.getBytes(StandardCharsets.UTF_8),
+                b.getBytes(StandardCharsets.UTF_8)
+        );
     }
 
     @Transactional(readOnly = true)

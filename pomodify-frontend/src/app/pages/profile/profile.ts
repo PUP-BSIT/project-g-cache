@@ -190,8 +190,8 @@ export class Profile implements OnInit {
     this.isLoadingProfile.set(true);
     this.http.get(API.USER.PROFILE, { withCredentials: true }).subscribe({
       next: (user: any) => {
-        if (user.firstName && user.lastName) {
-          const fullName = `${user.firstName} ${user.lastName}`;
+        if (user.firstName || user.lastName) {
+          const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ');
           this.userName.set(fullName);
           if (this.profileForm) {
             this.profileForm.patchValue({ name: fullName });
@@ -321,7 +321,7 @@ export class Profile implements OnInit {
       const fullName = this.profileForm.get('name')?.value;
       const nameParts = fullName.trim().split(/\s+/);
       const firstName = nameParts[0] || '';
-      const lastName = nameParts.slice(1).join(' ') || nameParts[0] || '';
+      const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : '';
       
       this.isSavingName.set(true);
       

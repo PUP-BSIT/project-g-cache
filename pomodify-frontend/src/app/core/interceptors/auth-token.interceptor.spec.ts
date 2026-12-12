@@ -32,7 +32,7 @@ describe('AuthTokenInterceptor', () => {
   it('should add withCredentials to API requests', (done) => {
     httpClient.get('/api/v2/dashboard').subscribe({
       next: () => done(),
-      error: () => done()
+      error: (err) => done.fail(err)
     });
 
     // Wait for async ensureTokenValidity to complete

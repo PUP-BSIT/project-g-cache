@@ -1,6 +1,7 @@
 package com.pomodify.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pomodify.backend.application.service.JwtService;
 import com.pomodify.backend.domain.model.User;
 import com.pomodify.backend.domain.repository.UserRepository;
 import com.pomodify.backend.domain.valueobject.Email;
@@ -57,6 +58,13 @@ class AdminControllerIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private JwtService jwtService;
+
+    private String adminBearerToken() {
+        return "Bearer " + jwtService.generateAdminToken(TEST_ADMIN_USERNAME);
+    }
 
     private User createTestUser(String firstName, String lastName, String email) {
         User user = User.builder()
@@ -133,7 +141,8 @@ class AdminControllerIntegrationTest {
             createTestUser("John", "Doe", "john.doe" + uniqueSuffix + "@test.com");
             createTestUser("Jane", "Smith", "jane.smith" + uniqueSuffix + "@test.com");
 
-            mockMvc.perform(get("/admin/users"))
+            mockMvc.perform(get("/admin/users")
+                            .header("Authorization", adminBearerToken()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(2))));
         }
@@ -141,9 +150,17 @@ class AdminControllerIntegrationTest {
         @Test
         @DisplayName("Should return list (possibly empty) when called")
         void shouldReturnListWhenCalled() throws Exception {
-            mockMvc.perform(get("/admin/users"))
+            mockMvc.perform(get("/admin/users")
+                            .header("Authorization", adminBearerToken()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$").isArray());
+        }
+
+        @Test
+        @DisplayName("Should reject unauthenticated requests")
+        void shouldRejectUnauthenticatedRequests() throws Exception {
+            mockMvc.perform(get("/admin/users"))
+                    .andExpect(status().isUnauthorized());
         }
     }
 
@@ -158,6 +175,7 @@ class AdminControllerIntegrationTest {
             createTestUser("UniqueAlice" + uniqueSuffix, "Wonder", "alice" + uniqueSuffix + "@test.com");
 
             mockMvc.perform(get("/admin/users/search")
+                            .header("Authorization", adminBearerToken())
                             .param("query", "UniqueAlice" + uniqueSuffix))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(1)))
@@ -171,6 +189,7 @@ class AdminControllerIntegrationTest {
             createTestUser("David", "Test", "david.unique" + uniqueSuffix + "@test.com");
 
             mockMvc.perform(get("/admin/users/search")
+                            .header("Authorization", adminBearerToken())
                             .param("query", "david.unique" + uniqueSuffix))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(1)))
@@ -181,6 +200,7 @@ class AdminControllerIntegrationTest {
         @DisplayName("Should return empty list for non-matching query")
         void shouldReturnEmptyForNonMatchingQuery() throws Exception {
             mockMvc.perform(get("/admin/users/search")
+                            .header("Authorization", adminBearerToken())
                             .param("query", "nonexistentuser12345xyz"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(0)));
@@ -193,6 +213,7 @@ class AdminControllerIntegrationTest {
             createTestUser("CaseFrank" + uniqueSuffix, "Miller", "frank" + uniqueSuffix + "@test.com");
 
             mockMvc.perform(get("/admin/users/search")
+                            .header("Authorization", adminBearerToken())
                             .param("query", "casefrank" + uniqueSuffix))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(1)));
@@ -209,13 +230,15 @@ class AdminControllerIntegrationTest {
             String uniqueSuffix = String.valueOf(System.currentTimeMillis());
             User user = createTestUser("ToDelete" + uniqueSuffix, "User", "todelete" + uniqueSuffix + "@test.com");
 
-            mockMvc.perform(delete("/admin/users/" + user.getId()))
+            mockMvc.perform(delete("/admin/users/" + user.getId())
+                            .header("Authorization", adminBearerToken()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.success").value(true))
                     .andExpect(jsonPath("$.message").value("User deleted successfully"));
 
             // Verify user is soft-deleted (not in active users list)
             mockMvc.perform(get("/admin/users/search")
+                            .header("Authorization", adminBearerToken())
                             .param("query", "todelete" + uniqueSuffix + "@test.com"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(0)));
@@ -224,7 +247,8 @@ class AdminControllerIntegrationTest {
         @Test
         @DisplayName("Should return 404 for non-existent user")
         void shouldReturn404ForNonExistentUser() throws Exception {
-            mockMvc.perform(delete("/admin/users/999999"))
+            mockMvc.perform(delete("/admin/users/999999")
+                            .header("Authorization", adminBearerToken()))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.success").value(false))
                     .andExpect(jsonPath("$.message", containsString("not found")));
@@ -242,6 +266,7 @@ class AdminControllerIntegrationTest {
             createTestUser("TestFormat" + uniqueSuffix, "User", "testformat" + uniqueSuffix + "@test.com");
 
             mockMvc.perform(get("/admin/users/search")
+                            .header("Authorization", adminBearerToken())
                             .param("query", "testformat" + uniqueSuffix + "@test.com"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$[0].id").isNumber())

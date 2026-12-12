@@ -13,6 +13,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 @Component
 @RequiredArgsConstructor
@@ -31,26 +33,29 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             log.info("Backend user: {}", user);
             if (user == null) {
                 log.error("OAuth2 Success Handler: backend user is null!");
+                throw new IllegalStateException("Authenticated user not found");
             }
             String accessToken = jwtService.generateAccessToken(user);
             String refreshToken = jwtService.generateRefreshToken(user);
             log.info("Generated tokens for user: {}", user.getEmail());
 
             // Set cookies manually with correct attributes and expires format
-            boolean isSecure = request.isSecure();
+            boolean isSecure = request.isSecure()
+                    || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"));
+            String secureAttr = isSecure ? "; Secure" : "";
             String accessTokenCookie = String.format(
-                 "accessToken=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d; Expires=%s; Secure=%s",
+                 "accessToken=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d; Expires=%s%s",
                 accessToken,
                 60 * 60,
                 java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(60 * 60)),
-                isSecure ? "true" : "false"
+                secureAttr
             );
             String refreshTokenCookie = String.format(
-                 "refreshToken=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d; Expires=%s; Secure=%s",
+                 "refreshToken=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d; Expires=%s%s",
                 refreshToken,
                 7 * 24 * 60 * 60,
                 java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(7 * 24 * 60 * 60)),
-                isSecure ? "true" : "false"
+                secureAttr
             );
             response.setHeader("Set-Cookie", accessTokenCookie);
             response.addHeader("Set-Cookie", refreshTokenCookie);
@@ -67,7 +72,11 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             log.error("OAuth2 authentication success handler error", e);
             response.setContentType("text/html;charset=UTF-8");
             response.setStatus(HttpServletResponse.SC_OK);
-            String html = "<html><head><script>window.location.replace('https://pomodify.site/login?error=" + e.getMessage() + "');</script></head><body>Redirecting...</body></html>";
+            String rawMessage = (e.getMessage() != null && !e.getMessage().isBlank())
+                    ? e.getMessage()
+                    : "OAuth2 authentication failed";
+            String encodedError = URLEncoder.encode(rawMessage, StandardCharsets.UTF_8);
+            String html = "<html><head><script>window.location.replace('https://pomodify.site/login?error=" + encodedError + "');</script></head><body>Redirecting...</body></html>";
             response.getWriter().write(html);
             response.getWriter().flush();
         }
