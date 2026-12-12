@@ -100,7 +100,7 @@
                     <i class="fa-solid fa-rotate"></i>
                     <div class="stat-content">
                       <span class="stat-label">Cycles</span>
-                      <span class="stat-value">{{ session.cyclesCompleted }}/{{ session.cycles }}</span>
+                      <span class="stat-value">{{ session.cycles != null ? (session.cyclesCompleted + '/' + session.cycles) : session.cyclesCompleted }}</span>
                     </div>
                   </div>
                   <div class="stat-item">
@@ -192,7 +192,7 @@
                     <i class="fa-solid fa-rotate"></i>
                     <div class="stat-content">
                       <span class="stat-label">Cycles</span>
-                      <span class="stat-value">{{ session.cyclesCompleted }}/{{ session.cycles }}</span>
+                      <span class="stat-value">{{ session.cycles != null ? (session.cyclesCompleted + '/' + session.cycles) : session.cyclesCompleted }}</span>
                     </div>
                   </div>
                   <div class="stat-item completed-badge">
@@ -321,7 +321,7 @@
                     <i class="fa-solid fa-rotate"></i>
                     <div class="stat-content">
                       <span class="stat-label">Cycles</span>
-                      <span class="stat-value">{{ session.cyclesCompleted }}/{{ session.cycles }}</span>
+                      <span class="stat-value">{{ session.cycles != null ? (session.cyclesCompleted + '/' + session.cycles) : session.cyclesCompleted }}</span>
                     </div>
                   </div>
                   <div class="stat-item">

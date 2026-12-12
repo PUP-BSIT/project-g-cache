@@ -3,6 +3,7 @@ package com.pomodify.backend.presentation.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pomodify.backend.application.dto.AdminUserDto;
 import com.pomodify.backend.application.service.AdminService;
+import com.pomodify.backend.application.service.JwtService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,9 @@ class AdminControllerWebMvcTest {
     @MockBean
     private AdminService adminService;
 
+    @MockBean
+    private JwtService jwtService;
+
     private AdminUserDto createTestUserDto(Long id, String firstName, String lastName, String email) {
         return AdminUserDto.builder()
                 .id(id)
@@ -60,6 +64,7 @@ class AdminControllerWebMvcTest {
         @DisplayName("Should return success for valid credentials")
         void shouldReturnSuccessForValidCredentials() throws Exception {
             when(adminService.validateAdminCredentials("admin", "password123")).thenReturn(true);
+            when(jwtService.generateAdminToken("admin")).thenReturn("mock-admin-jwt-token");
 
             Map<String, String> credentials = Map.of(
                     "username", "admin",
@@ -71,7 +76,8 @@ class AdminControllerWebMvcTest {
                             .content(objectMapper.writeValueAsString(credentials)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.message").value("Admin login successful"));
+                    .andExpect(jsonPath("$.message").value("Admin login successful"))
+                    .andExpect(jsonPath("$.token").value("mock-admin-jwt-token"));
 
             verify(adminService).validateAdminCredentials("admin", "password123");
         }

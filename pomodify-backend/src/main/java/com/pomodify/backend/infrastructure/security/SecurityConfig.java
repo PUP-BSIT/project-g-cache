@@ -8,10 +8,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
@@ -60,13 +62,13 @@ public class SecurityConfig {
                                 "/api/v2/auth/forgot-password", "/api/v2/auth/forgot-password/backup",
                                 "/api/v2/auth/check-backup-email", "/api/v2/auth/reset-password",
                                 "/api/v2/auth/users/me/profile-picture/**",
-                                "/admin/**",
-                                "/api/v2/admin/**",
                                 "/api/v2/contact",
                                 "/contact",
                                 "/actuator/**"
                         )
                         .permitAll()
+                        .requestMatchers(HttpMethod.POST, "/admin/login", "/api/v2/admin/login").permitAll()
+                        .requestMatchers("/admin/**", "/api/v2/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()  // Require authentication for all other endpoints
                 )
                 .sessionManagement(session ->
@@ -125,8 +127,6 @@ public class SecurityConfig {
                                         "/api/v2/auth/check-backup-email",
                                         "/api/v2/auth/reset-password",
                                         "/api/v2/auth/users/me/profile-picture/**",
-                                        "/admin/**",
-                                        "/api/v2/admin/**",
                                         "/api/v2/contact",
                                         "/actuator/health",
                                         "/actuator/info",
@@ -134,6 +134,8 @@ public class SecurityConfig {
                                         "/swagger-ui.html",
                                         "/swagger-ui/**"
                                 ).permitAll()
+                                .requestMatchers(HttpMethod.POST, "/admin/login", "/api/v2/admin/login").permitAll()
+                                .requestMatchers("/admin/**", "/api/v2/admin/**").hasRole("ADMIN")
                                 .requestMatchers("/api/v2/auth/oauth2/google").permitAll()
                                 .anyRequest().authenticated()
                         )
@@ -171,8 +173,14 @@ public class SecurityConfig {
                 JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
                 // Use 'sub' (email) as the principal name for authentication
                 converter.setPrincipalClaimName("sub");
-                // Don't require authorities/scopes - just validate the JWT subject
-                converter.setJwtGrantedAuthoritiesConverter(jwt -> List.of());
+                // Map 'role' claim (e.g., ADMIN) to Spring Security ROLE_ authority
+                converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+                        String role = jwt.getClaimAsString("role");
+                        if (role != null && !role.isBlank()) {
+                                return List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase()));
+                        }
+                        return List.of();
+                });
                 return converter;
         }
 

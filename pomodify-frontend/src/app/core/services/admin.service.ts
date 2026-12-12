@@ -32,21 +32,29 @@ export class AdminService {
   private http = inject(HttpClient);
 
   login(username: string, password: string): Observable<AdminLoginResponse> {
-    return this.http.post<AdminLoginResponse>(ADMIN_API.LOGIN, { username, password });
+    return this.http.post<AdminLoginResponse>(
+      ADMIN_API.LOGIN,
+      { username, password },
+      { withCredentials: true }
+    );
   }
 
   getAllUsers(): Observable<AdminUser[]> {
-    return this.http.get<AdminUser[]>(ADMIN_API.USERS);
+    return this.http.get<AdminUser[]>(ADMIN_API.USERS, { withCredentials: true });
   }
 
   searchUsers(query: string): Observable<AdminUser[]> {
     return this.http.get<AdminUser[]>(ADMIN_API.SEARCH, {
-      params: query ? { query } : {}
+      params: query ? { query } : {},
+      withCredentials: true
     });
   }
 
   deleteUser(userId: number): Observable<{ success: boolean; message: string }> {
-    return this.http.delete<{ success: boolean; message: string }>(ADMIN_API.DELETE(userId));
+    return this.http.delete<{ success: boolean; message: string }>(
+      ADMIN_API.DELETE(userId),
+      { withCredentials: true }
+    );
   }
 
   isLoggedIn(): boolean {

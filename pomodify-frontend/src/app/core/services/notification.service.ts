@@ -8,6 +8,7 @@ import { MobileDetectionService } from './mobile-detection.service';
 import { NotificationModalComponent, NotificationModalData } from '../../shared/components/notification-modal/notification-modal.component';
 import { TimerSyncService, TimerCompletionEvent } from './timer-sync.service';
 import { Logger } from './logger.service';
+import { environment } from '../../../environments/environment';
 
 export interface NotificationContext {
   title: string;
@@ -138,6 +139,10 @@ export class NotificationService {
   }
 
   private addGlobalDebugFunctions(): void {
+    if (environment.production || typeof window === 'undefined') {
+      return;
+    }
+
     // Add global functions for debugging notifications
     (window as any).checkNotificationSettings = () => {
       const settings = this.settingsService.getSettings();
@@ -255,9 +260,9 @@ export class NotificationService {
 
     // Check if user is on a relevant page (not login/signup/landing)
     const currentUrl = window.location.pathname;
-    const irrelevantPages = ['/login', '/signup', '/landing', '/'];
+    const irrelevantPages = ['/login', '/signup', '/landing'];
     
-    if (irrelevantPages.some(page => currentUrl.includes(page))) {
+    if (currentUrl === '/' || irrelevantPages.some(page => currentUrl.startsWith(page))) {
       Logger.log('User on irrelevant page - not showing pending notifications');
       return false;
     }

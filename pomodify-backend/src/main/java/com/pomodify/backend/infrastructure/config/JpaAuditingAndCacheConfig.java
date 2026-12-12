@@ -17,7 +17,8 @@ public class JpaAuditingAndCacheConfig {
                 "userSettings",
                 "activities",
                 "activity",
-                "categories"
+                "categories",
+                "aiBlueprints"
         );
     }
 }

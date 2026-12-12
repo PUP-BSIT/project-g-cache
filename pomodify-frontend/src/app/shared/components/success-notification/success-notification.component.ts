@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
+import { Component, Input, OnInit, OnDestroy, ChangeDetectionStrategy, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { trigger, transition, style, animate } from '@angular/animations';
 
@@ -26,7 +26,7 @@ export class SuccessNotificationComponent implements OnInit, OnDestroy {
   @Input() message: string = '';
   @Input() duration: number = 5000;
 
-  isVisible = true;
+  isVisible = signal(true);
   private timeoutId: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
@@ -46,9 +46,10 @@ export class SuccessNotificationComponent implements OnInit, OnDestroy {
   }
 
   close(): void {
-    this.isVisible = false;
+    this.isVisible.set(false);
     if (this.timeoutId !== null) {
       clearTimeout(this.timeoutId);
+      this.timeoutId = null;
     }
   }
 }

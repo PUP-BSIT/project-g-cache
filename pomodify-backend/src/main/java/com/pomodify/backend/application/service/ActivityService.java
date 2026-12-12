@@ -91,7 +91,7 @@ public class ActivityService {
     @Transactional
     @Caching(
             evict = {
-                    @CacheEvict(value = "activity", key = "{#command.user(), #command.activityId()}"),
+                    @CacheEvict(value = "activity", key = "{ #command.activityId(), #command.user() }"),
                     @CacheEvict(value = "activities", allEntries = true),
                     @CacheEvict(value = "categories", allEntries = true)
             }
@@ -127,7 +127,7 @@ public class ActivityService {
     @Transactional
     @Caching(
             evict = {
-                    @CacheEvict(value = "activity", key = "{#command.user(), #command.activityId()}"),
+                    @CacheEvict(value = "activity", key = "{ #command.activityId(), #command.user() }"),
                     @CacheEvict(value = "activities", allEntries = true),
                     @CacheEvict(value = "categories", allEntries = true)
             }

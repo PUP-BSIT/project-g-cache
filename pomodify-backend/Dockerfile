@@ -26,10 +26,16 @@ WORKDIR /app
 RUN apt-get update && \
     apt-get upgrade -y && \
     apt-get install -y --no-install-recommends curl && \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/* && \
+    groupadd --system appgroup && \
+    useradd --system --gid appgroup --no-create-home appuser && \
+    mkdir -p /app/uploads/profile-pictures && \
+    chown -R appuser:appgroup /app
 
 # Copy the built jar from the builder stage
-COPY --from=build /workspace/target/*.jar app.jar
+COPY --from=build --chown=appuser:appgroup /workspace/target/*.jar app.jar
+
+USER appuser
 
 # Expose application port
 EXPOSE 8081

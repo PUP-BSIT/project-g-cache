@@ -5,6 +5,7 @@ import com.pomodify.backend.application.dto.SessionTodoItemDto;
 import com.pomodify.backend.application.helper.DomainHelper;
 import com.pomodify.backend.application.helper.UserHelper;
 import com.pomodify.backend.application.result.SessionResult;
+import com.pomodify.backend.domain.enums.CyclePhase;
 import com.pomodify.backend.domain.enums.SessionStatus;
 import com.pomodify.backend.domain.enums.SessionType;
 import com.pomodify.backend.domain.model.Activity;
@@ -90,7 +91,7 @@ public class SessionService {
     }
 
     /* -------------------- GET -------------------- */
-    @Transactional(readOnly = true)
+    @Transactional
     public SessionResult get(GetSessionCommand command) {
         PomodoroSession session = domainHelper.getSessionOrThrow(command.sessionId(), command.user());
         session.evaluateAbandonedIfExpired();
@@ -188,38 +189,42 @@ public class SessionService {
         activity.completePhase(command.sessionId(), command.note());
         PomodoroSession saved = sessionRepository.save(session);
         
-        // Notify user on phase change with heads-up style messages
-        String title;
-        String body;
-        
-        if (saved.getCurrentPhase() != null && saved.getCurrentPhase().name().equalsIgnoreCase("BREAK")) {
-            // Just entered BREAK phase (focus completed)
-            int focusMinutes = (int) saved.getFocusDuration().toMinutes();
-            title = "☕ It's Break Time!";
-            body = String.format("%d minutes of focus completed", focusMinutes);
-        } else {
-            // Just entered FOCUS phase (break completed)
-            title = "🔥 Focus Now!";
-            body = "Break is done. Time to get back to work!";
-        }
-        
-        try {
-            pushNotificationService.sendNotificationToUser(command.user(), title, body);
-        } catch (IllegalStateException e) {
-            // Notifications disabled - ignore
-        }
-        
-        // If session just became COMPLETED (classic), send completion push
-        if (saved.getStatus() != null && saved.getStatus().name().equalsIgnoreCase("COMPLETED")) {
+        // If session just became COMPLETED (classic), send completion push only (no duplicate phase notification)
+        if (saved.getStatus() == SessionStatus.COMPLETED) {
             int completed = saved.getCyclesCompleted() != null ? saved.getCyclesCompleted() : 0;
             try {
                 pushNotificationService.sendNotificationToUser(command.user(), "🎉 Session Complete!", "You finished " + completed + " focus cycle(s). Great work!");
             } catch (IllegalStateException e) {
                 // Notifications disabled - ignore
             }
-            // Award badges if user reached new streaks
             // Award badges if eligible (BadgeService computes current streak internally)
             badgeService.awardBadgesIfEligible(command.user());
+        } else {
+            // Notify user on phase change with heads-up style messages
+            String title;
+            String body;
+
+            if (saved.getCurrentPhase() == CyclePhase.BREAK) {
+                // Just entered BREAK phase (focus completed)
+                int focusMinutes = (int) saved.getFocusDuration().toMinutes();
+                title = "☕ It's Break Time!";
+                body = String.format("%d minutes of focus completed", focusMinutes);
+            } else if (saved.getCurrentPhase() == CyclePhase.LONG_BREAK) {
+                // Just entered LONG_BREAK phase (focus completed)
+                int focusMinutes = (int) saved.getFocusDuration().toMinutes();
+                title = "🌟 Long Break Time!";
+                body = String.format("%d minutes of focus completed. Take a longer rest!", focusMinutes);
+            } else {
+                // Just entered FOCUS phase (break completed)
+                title = "🔥 Focus Now!";
+                body = "Break is done. Time to get back to work!";
+            }
+
+            try {
+                pushNotificationService.sendNotificationToUser(command.user(), title, body);
+            } catch (IllegalStateException e) {
+                // Notifications disabled - ignore
+            }
         }
         return toResult(saved);
     }
@@ -263,68 +268,72 @@ public class SessionService {
             ? Duration.ofMinutes(command.breakTimeInMinutes())
             : null;
         Integer newCycles = command.cycles();
-        Duration newLongBreak = null;
-        Duration newInterval = null;
-        Integer newIntervalCycles = command.longBreakIntervalInCycles();
-        
+        Duration newLongBreak = session.getLongBreakDuration();
+        Duration newInterval = session.getLongBreakInterval();
+        Integer newIntervalCycles = command.longBreakIntervalInCycles() != null
+                ? command.longBreakIntervalInCycles()
+                : session.getLongBreakIntervalCycles();
+        boolean longBreakExplicitlyChanged = command.enableLongBreak() != null
+                || command.longBreakTimeInMinutes() != null
+                || command.longBreakIntervalInMinutes() != null
+                || command.longBreakIntervalInCycles() != null;
+
         if (command.enableLongBreak() != null) {
             if (Boolean.TRUE.equals(command.enableLongBreak())) {
                 if (command.longBreakTimeInMinutes() != null) {
                     newLongBreak = Duration.ofMinutes(command.longBreakTimeInMinutes());
-                } else {
-                    newLongBreak = session.getLongBreakDuration();
                 }
                 if (command.longBreakIntervalInMinutes() != null) {
                     newInterval = Duration.ofMinutes(command.longBreakIntervalInMinutes());
-                } else {
-                    newInterval = session.getLongBreakInterval();
-                }
-                // Use cycle-based interval if provided
-                if (newIntervalCycles == null) {
-                    newIntervalCycles = session.getLongBreakIntervalCycles();
                 }
             } else {
                 newLongBreak = null;
                 newInterval = null;
                 newIntervalCycles = null;
             }
+        } else {
+            if (command.longBreakTimeInMinutes() != null) {
+                newLongBreak = Duration.ofMinutes(command.longBreakTimeInMinutes());
+            }
+            if (command.longBreakIntervalInMinutes() != null) {
+                newInterval = Duration.ofMinutes(command.longBreakIntervalInMinutes());
+            }
         }
 
+        SessionType effectiveType = newType != null ? newType : session.getSessionType();
         Duration effectiveFocus = newFocus != null ? newFocus : session.getFocusDuration();
         Duration effectiveBreak = newBreak != null ? newBreak : session.getBreakDuration();
         int effectiveCycles = newCycles != null ? newCycles : (session.getTotalCycles() != null ? session.getTotalCycles() : 1);
         long totalMinutes = (effectiveFocus.toMinutes() + effectiveBreak.toMinutes()) * effectiveCycles;
 
-        if (totalMinutes <= 180) {
+        if (effectiveType != SessionType.FREESTYLE && totalMinutes <= 180) {
             newLongBreak = null;
             newInterval = null;
-            // Keep cycle-based interval for Freestyle sessions even if total time is short
-            if (session.getSessionType() != SessionType.FREESTYLE) {
-                newIntervalCycles = null;
-            }
-        } else if (command.enableLongBreak() != null && Boolean.TRUE.equals(command.enableLongBreak())) {
+            newIntervalCycles = null;
+        } else if (Boolean.TRUE.equals(command.enableLongBreak()) && effectiveType != SessionType.FREESTYLE) {
             // Only validate time-based interval if cycle-based is not provided
             if (newIntervalCycles == null) {
-                Integer intervalMinutes = command.longBreakIntervalInMinutes();
+                Long intervalMinutes = newInterval != null ? newInterval.toMinutes() : null;
                 if (intervalMinutes == null
-                    || !(intervalMinutes == 180 || intervalMinutes == 210 || intervalMinutes == 240)) {
+                    || !(intervalMinutes == 180L || intervalMinutes == 210L || intervalMinutes == 240L)) {
                     throw new IllegalArgumentException("Long break interval must be 180, 210, or 240 minutes");
                 }
-                newInterval = Duration.ofMinutes(intervalMinutes);
             }
         }
 
-        if (newBreak != null || newLongBreak != null || newInterval != null || newIntervalCycles != null) {
-            session.validateBreaks(newBreak != null ? newBreak : session.getBreakDuration(),
-                    newLongBreak != null ? newLongBreak : session.getLongBreakDuration(),
-                    newInterval != null ? newInterval : session.getLongBreakInterval(),
-                    newIntervalCycles != null ? newIntervalCycles : session.getLongBreakIntervalCycles());
+        if (newBreak != null || longBreakExplicitlyChanged) {
+            session.validateBreaks(
+                    newBreak != null ? newBreak : session.getBreakDuration(),
+                    newLongBreak,
+                    newInterval,
+                    newIntervalCycles
+            );
         }
 
         session.updateSettings(newType, newFocus, newBreak, newCycles);
-        session.setLongBreakDuration(newLongBreak != null ? newLongBreak : session.getLongBreakDuration());
-        session.setLongBreakInterval(newInterval != null ? newInterval : session.getLongBreakInterval());
-        session.setLongBreakIntervalCycles(newIntervalCycles != null ? newIntervalCycles : session.getLongBreakIntervalCycles());
+        session.setLongBreakDuration(newLongBreak);
+        session.setLongBreakInterval(newInterval);
+        session.setLongBreakIntervalCycles(newIntervalCycles);
         PomodoroSession saved = sessionRepository.save(session);
         return toResult(saved);
         }
@@ -400,6 +409,14 @@ public class SessionService {
         session.delete();
         sessionRepository.save(session);
         log.info("Soft deleted session {} by setting isDeleted=true", command.sessionId());
+    }
+
+    @Transactional
+    @CacheEvict(value = "activities", allEntries = true)
+    public void clearAllSessions(Long userId) {
+        userHelper.getUserOrThrow(userId);
+        sessionRepository.deleteAllByUserId(userId);
+        log.info("Cleared all sessions for user {}", userId);
     }
 
     /* -------------------- MAPPER -------------------- */

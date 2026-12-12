@@ -24,7 +24,7 @@ export class VerifyComponent implements OnInit {
   ngOnInit() {
     const token = this.route.snapshot.queryParamMap.get('token');
     if (token) {
-      this.http.get<{ success: boolean, message: string }>(`${API.USER.VERIFY_EMAIL}?token=${token}`)
+      this.http.get<{ success: boolean, message: string }>(`${API.USER.VERIFY_EMAIL}?token=${encodeURIComponent(token)}`)
         .subscribe({
           next: res => {
             this.success = res.success;

@@ -42,6 +42,16 @@ public class JwtService {
                 .compact();
     }
 
+    public String generateAdminToken(String username) {
+        return Jwts.builder()
+                .subject(username)
+                .claim("role", "ADMIN")
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + accessTokenExpiration))
+                .signWith(getSigningKey(), Jwts.SIG.HS512)
+                .compact();
+    }
+
     public String generateRefreshToken(User user) {
         return Jwts.builder()
                 .subject(user.getEmail().getValue())

@@ -1,5 +1,5 @@
 import { Injectable, inject, signal, Injector, runInInjectionContext } from '@angular/core';
-import { timer, Subscription, interval, Subject } from 'rxjs';
+import { timer, Subscription, interval, Subject, EMPTY } from 'rxjs';
 import { switchMap, catchError, filter } from 'rxjs/operators';
 import { SessionService, PomodoroSession } from './session.service';
 import { GlobalTimerService, GlobalTimerState } from './global-timer.service';
@@ -66,6 +66,9 @@ export class TimerSyncService {
   }
 
   initializeTimer(session: PomodoroSession, activityId: number, activityTitle?: string): void {
+    this.stopTimers();
+    this.hasCustomTime = false;
+
     Logger.log('🔧 Initializing timer sync service:', {
       sessionId: session.id,
       status: session.status,
@@ -283,6 +286,7 @@ export class TimerSyncService {
 
   cleanup(): void {
     this.stopTimers();
+    this.hasCustomTime = false;
     this.currentSession = null;
     this.activityId = null;
   }
@@ -318,14 +322,15 @@ export class TimerSyncService {
       filter(() => this.isRunning()),
       switchMap(() => {
         if (!this.currentSession || !this.activityId) {
-          return [];
+          return EMPTY;
         }
-        return this.sessionService.getSession(this.activityId, this.currentSession.id);
-      }),
-      catchError(error => {
-        Logger.warn('Sync failed:', error);
-        this._isConnected.set(false);
-        return [];
+        return this.sessionService.getSession(this.activityId, this.currentSession.id).pipe(
+          catchError(error => {
+            Logger.warn('Sync failed:', error);
+            this._isConnected.set(false);
+            return EMPTY;
+          })
+        );
       })
     ).subscribe(session => {
       if (session) {
@@ -392,6 +397,7 @@ export class TimerSyncService {
     
     this.stopTimers();
     this._remainingSeconds.set(0);
+    this._isRunning.set(false);
     
     // CRITICAL: Only emit timer completion event if tab is visible
     // When tab is hidden, backend scheduler will handle phase completion and send FCM

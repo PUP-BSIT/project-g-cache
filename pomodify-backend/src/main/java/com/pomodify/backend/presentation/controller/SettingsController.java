@@ -2,6 +2,7 @@ package com.pomodify.backend.presentation.controller;
 
 import com.pomodify.backend.application.dto.UpdateSettingsDto;
 import com.pomodify.backend.application.dto.UserSettingsDto;
+import com.pomodify.backend.application.helper.UserHelper;
 import com.pomodify.backend.application.service.ActivityService;
 import com.pomodify.backend.application.service.SessionService;
 import com.pomodify.backend.application.service.SettingsService;
@@ -10,6 +11,7 @@ import com.pomodify.backend.presentation.dto.settings.UserSettingsResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -30,10 +32,19 @@ public class SettingsController {
     private final SettingsService settingsService;
     private final SessionService sessionService;
     private final ActivityService activityService;
+    private final UserHelper userHelper;
+
+    private Long requireUserId(Jwt jwt) {
+        Long userId = userHelper.extractUserId(jwt);
+        if (userId == null) {
+            throw new AuthenticationCredentialsNotFoundException("Unauthorized: invalid user claim");
+        }
+        return userId;
+    }
 
     @GetMapping
     public ResponseEntity<UserSettingsResponse> getSettings(@AuthenticationPrincipal Jwt jwt) {
-        Long userId = jwt.getClaim("user");
+        Long userId = requireUserId(jwt);
         UserSettingsDto dto = settingsService.getSettings(userId);
         return ResponseEntity.ok(toResponse(dto));
     }
@@ -42,7 +53,7 @@ public class SettingsController {
     public ResponseEntity<UserSettingsResponse> updateSettings(
             @AuthenticationPrincipal Jwt jwt,
             @RequestBody UpdateSettingsRequest request) {
-        Long userId = jwt.getClaim("user");
+        Long userId = requireUserId(jwt);
         UpdateSettingsDto dto = toDto(request);
         UserSettingsDto result = settingsService.updateSettings(userId, dto);
         return ResponseEntity.ok(toResponse(result));
@@ -50,20 +61,18 @@ public class SettingsController {
 
     @DeleteMapping("/sessions/clear")
     public ResponseEntity<Map<String, String>> clearSessionHistory(@AuthenticationPrincipal Jwt jwt) {
-        Long userId = jwt.getClaim("user");
+        Long userId = requireUserId(jwt);
         log.info("Clearing session history for user {}", userId);
-        // TODO: Restore clearAllSessions method in SessionService
-        // sessionService.clearAllSessions(userId);
+        sessionService.clearAllSessions(userId);
         return ResponseEntity.ok(Map.of("message", "Session history cleared successfully"));
     }
 
     @DeleteMapping("/activities/clear")
     public ResponseEntity<Map<String, String>> clearActivityData(@AuthenticationPrincipal Jwt jwt) {
-        Long userId = jwt.getClaim("user");
+        Long userId = requireUserId(jwt);
         log.info("Clearing activity data for user {}", userId);
         // First clear all sessions (they depend on activities)
-        // TODO: Restore clearAllSessions method in SessionService
-        // sessionService.clearAllSessions(userId);
+        sessionService.clearAllSessions(userId);
         // Then clear all activities
         activityService.clearAllActivities(userId);
         return ResponseEntity.ok(Map.of("message", "Activity data cleared successfully"));

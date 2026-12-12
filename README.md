@@ -5,7 +5,6 @@
 # ⏲️ Pomodify
 ### *Your Smart Productivity Companion*
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](LICENSE)
 [![Status: Active Development](https://img.shields.io/badge/Status-Active%20Development-brightgreen.svg?style=for-the-badge)](https://github.com/PUP-BSIT/project-g-cache)
 [![Live Demo](https://img.shields.io/badge/🌐_Live_Demo-Visit_App-5FA9A4?style=for-the-badge)](https://pomodify.site/)
 
@@ -47,9 +46,8 @@ Pomodify is a customizable Pomodoro productivity tracker designed to help users 
 - [🎯 Quick Start](#-quick-start)
 - [🚀 Features](#-features)
 - [⚙️ Tech Stack](#️-tech-stack)
-- [🎨 Design System](#-design-system)
 - [📁 Project Structure](#-project-structure)
-- [🎯Development](#-development)
+- [🔧 Development](#-development)
 - [🧑‍💻 Contributors](#-contributors)
 - [🤖 AI-Powered Features](#-ai-powered-features)
 
@@ -61,13 +59,7 @@ Pomodify is a customizable Pomodoro productivity tracker designed to help users 
 
 ### [**Pomodify Live**](https://pomodify.site/)
 
-| Badge | E mail | Password |
-|:---:|:---|:---|
-| 1️⃣ | `hann000345@gmail.com` | `Pomodify@123` |
-| 2️⃣ | `simonejake@gmail.com` | `Pomodify@123` |
-| 3️⃣ | `ivandelumen@gmail.com` | `Pomodify@123` |
-| 4️⃣ | `danielvictorioso@gmail.com` | `Pomodify@123` |
-| 5️⃣ | `geraldkasan163@gmail.com` | `Pomodify@123` |
+Visit the live app and create a free account or sign in with Google to get started.
 
 </div>
 
@@ -249,6 +241,6 @@ For detailed guides and technical docs, explore:
 - **API Docs:** [pomodify-backend/api-docs](pomodify-backend/api-docs)
 - **Architecture & Diagrams:** [document/](document/)
 - **CI/CD & Deployment:** [deploy-documentation/](deploy-documentation/)
-- **Developer Guide:** [document/](developer_guide.md)
+- **Developer Guide:** [document/DEVELOPER_GUIDE.md](document/DEVELOPER_GUIDE.md)
 
 ---

@@ -1,5 +1,6 @@
 package com.pomodify.backend.presentation.controller;
 
+import com.pomodify.backend.application.helper.UserHelper;
 import com.pomodify.backend.application.service.ActivityService;
 import com.pomodify.backend.application.service.SessionService;
 import com.pomodify.backend.application.service.SettingsService;
@@ -35,9 +36,13 @@ class SettingsControllerWebMvcTest {
     @MockBean
     private ActivityService activityService;
 
+    @MockBean
+    private UserHelper userHelper;
+
     @Test
     void getSettings_returnsDefaults() throws Exception {
         Long userId = 100L;
+        Mockito.when(userHelper.extractUserId(Mockito.any())).thenReturn(userId);
         UserSettingsResponse resp = new UserSettingsResponse(
                 userId,
                 "BELL",
@@ -72,6 +77,7 @@ class SettingsControllerWebMvcTest {
     @Test
     void patchSettings_partialUpdate() throws Exception {
         Long userId = 101L;
+        Mockito.when(userHelper.extractUserId(Mockito.any())).thenReturn(userId);
         UserSettingsResponse resp = new UserSettingsResponse(
                 userId,
                 "SOFT_DING",

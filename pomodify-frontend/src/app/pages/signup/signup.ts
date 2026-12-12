@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Auth } from '../../core/services/auth';
+import { OAUTH2_GOOGLE_URL } from '../../core/config/api.config';
 import { ensurePublicPageLightTheme } from '../../shared/theme';
 import { SuccessNotificationService } from '../../core/services/success-notification.service';
 
@@ -164,7 +165,7 @@ export class Signup implements OnInit {
   }
 
   onGoogleSignIn(): void {
-    window.location.href = 'https://accounts.google.com/o/oauth2/v2/auth';
+    window.location.href = OAUTH2_GOOGLE_URL;
   }
 
   onLogin(event: Event): void {

@@ -5,11 +5,13 @@ import { catchError, switchMap, throwError, Observable, BehaviorSubject, filter,
 import { HttpClient } from '@angular/common/http';
 import { API } from '../config/api.config';
 import { Logger } from '../services/logger.service';
+import { UserProfileService } from '../services/user-profile.service';
 
 export const SKIP_REDIRECT = new HttpContextToken<boolean>(() => false);
 
+type RefreshStatus = 'idle' | 'refreshing' | 'succeeded' | 'failed';
 let isRefreshing = false;
-let refreshTokenSubject: BehaviorSubject<boolean> = new BehaviorSubject<boolean>(false);
+let refreshTokenSubject: BehaviorSubject<RefreshStatus> = new BehaviorSubject<RefreshStatus>('idle');
 let lastRefreshAttempt = 0;
 const REFRESH_COOLDOWN = 5000; // 5 seconds cooldown between refresh attempts
 
@@ -20,6 +22,7 @@ const REFRESH_COOLDOWN = 5000; // 5 seconds cooldown between refresh attempts
 export const authErrorInterceptor: HttpInterceptorFn = (request, next) => {
   const router = inject(Router);
   const http = inject(HttpClient);
+  const userProfileService = inject(UserProfileService);
 
   return next(request.clone({ withCredentials: true })).pipe(
     catchError((error: HttpErrorResponse) => {
@@ -36,7 +39,7 @@ export const authErrorInterceptor: HttpInterceptorFn = (request, next) => {
              return throwError(() => error);
           }
 
-          clearAuthData();
+          clearAuthData(userProfileService);
           router.navigate(['/login']);
           return throwError(() => error);
         }
@@ -47,14 +50,14 @@ export const authErrorInterceptor: HttpInterceptorFn = (request, next) => {
           // If we are in cooldown but not actively refreshing, it means the last refresh failed or we are in a loop.
           // However, if we just refreshed successfully, we might want to retry the request instead of erroring.
           // For now, let's allow the retry logic to handle it via the subject if it was a parallel request.
-          if (refreshTokenSubject.value === true) {
+          if (refreshTokenSubject.value === 'succeeded') {
                return next(request.clone({ withCredentials: true }));
           }
           return throwError(() => error);
         }
 
         // Try to refresh the token
-        return handleTokenRefresh(http, router, request, next, error);
+        return handleTokenRefresh(http, router, userProfileService, request, next, error);
       }
       
       // Handle 403 Forbidden (user doesn't have permission)
@@ -69,6 +72,7 @@ export const authErrorInterceptor: HttpInterceptorFn = (request, next) => {
 function handleTokenRefresh(
   http: HttpClient,
   router: Router,
+  userProfileService: UserProfileService,
   request: HttpRequest<unknown>,
   next: HttpHandlerFn,
   originalError: HttpErrorResponse
@@ -76,7 +80,7 @@ function handleTokenRefresh(
   if (!isRefreshing) {
     isRefreshing = true;
     lastRefreshAttempt = Date.now();
-    refreshTokenSubject.next(false);
+    refreshTokenSubject.next('refreshing');
 
     // Pass SKIP_REDIRECT context to refresh request if present in original request
     const context = request.context;
@@ -84,7 +88,7 @@ function handleTokenRefresh(
     return http.post(API.AUTH.REFRESH, {}, { withCredentials: true, context }).pipe(
       switchMap((response: any) => {
         isRefreshing = false;
-        refreshTokenSubject.next(true);
+        refreshTokenSubject.next('succeeded');
         
         // Wait a bit for cookies to be set, then retry
         // Increased delay to 500ms to ensure cookie propagation
@@ -98,7 +102,7 @@ function handleTokenRefresh(
                   if (request.url.includes('/sessions/') || request.context.get(SKIP_REDIRECT)) {
                     return throwError(() => retryError);
                   }
-                  clearAuthData();
+                  clearAuthData(userProfileService);
                   // Only redirect if not already on public pages to avoid loops
                   if (!router.url.includes('/login') && !router.url.includes('/signup')) {
                     router.navigate(['/login']);
@@ -112,7 +116,7 @@ function handleTokenRefresh(
       }),
       catchError((refreshError) => {
         isRefreshing = false;
-        refreshTokenSubject.next(false);
+        refreshTokenSubject.next('failed');
         
         const skipRedirect = request.context.get(SKIP_REDIRECT);
 
@@ -121,7 +125,7 @@ function handleTokenRefresh(
           return throwError(() => originalError);
         }
         
-        clearAuthData();
+        clearAuthData(userProfileService);
         // Only redirect if not already on public pages to avoid loops
         if (!router.url.includes('/login') && !router.url.includes('/signup')) {
           router.navigate(['/login']);
@@ -130,11 +134,14 @@ function handleTokenRefresh(
       })
     );
   } else {
-    // If already refreshing, wait for the refresh to complete
+    // If already refreshing, wait for the refresh to complete (success or failure)
     return refreshTokenSubject.pipe(
-      filter(refreshed => refreshed === true),
+      filter(status => status === 'succeeded' || status === 'failed'),
       take(1),
-      switchMap(() => {
+      switchMap((status) => {
+        if (status === 'failed') {
+          return throwError(() => originalError);
+        }
         return timer(150).pipe(
           switchMap(() => {
             return next(request.clone({ withCredentials: true }));
@@ -145,9 +152,12 @@ function handleTokenRefresh(
   }
 }
 
-function clearAuthData(): void {
+function clearAuthData(userProfileService: UserProfileService): void {
   try {
-    // console.log('[AuthErrorInterceptor] Auth data cleared');
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('isLoggedIn');
+    }
+    userProfileService.clearUserProfile();
   } catch (e) {
     Logger.warn('[AuthErrorInterceptor] Unable to clear auth data', e);
   }

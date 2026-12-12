@@ -91,5 +91,4 @@ docker-app.jar
 *.jar
 !.mvn/wrapper/maven-wrapper.jar
 
-4
 /request/http/

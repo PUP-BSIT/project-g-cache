@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -425,24 +426,17 @@ public class SessionController {
     }
 
     private Long requireUserId(Jwt jwt) {
-        // In dev mode (no auth), JWT will be null - return default user ID
         if (jwt == null) {
-            // Return a default user ID for development/testing
-            // In production with proper auth, this won't be reached
-            return 1L;
+            throw new AuthenticationCredentialsNotFoundException("Unauthorized: missing JWT");
         }
         Object claim = jwt.getClaim("user");
-        if (claim instanceof Integer i) {
-            return i.longValue();
-        }
-        if (claim instanceof Long l) {
-            return l;
+        if (claim instanceof Number n) {
+            return n.longValue();
         }
         if (claim instanceof String s) {
             try { return Long.parseLong(s); } catch (NumberFormatException ignored) { }
         }
-        // Fallback for dev mode
-        return 1L;
+        throw new AuthenticationCredentialsNotFoundException("Unauthorized: invalid user claim");
     }
 
     private void notifyPhaseChange(Long sessionId, SessionItem session) {

@@ -1,11 +1,11 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
 import { DeleteUserModal, DeleteUserData } from '../../../shared/components/delete-user-modal/delete-user-modal';
 import { AdminService, AdminUser } from '../../../core/services/admin.service';
-import { Subject, debounceTime, distinctUntilChanged } from 'rxjs';
+import { Subject, Subscription, of, debounceTime, distinctUntilChanged, switchMap, catchError } from 'rxjs';
 
 @Component({
   standalone: true,
@@ -14,7 +14,7 @@ import { Subject, debounceTime, distinctUntilChanged } from 'rxjs';
   templateUrl: './admin-dashboard.html',
   styleUrls: ['./admin-dashboard.scss'],
 })
-export class AdminDashboard implements OnInit {
+export class AdminDashboard implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
   private readonly adminService = inject(AdminService);
@@ -23,6 +23,7 @@ export class AdminDashboard implements OnInit {
   isLoading = false;
   filteredUsers: AdminUser[] = [];
   private searchSubject = new Subject<string>();
+  private searchSubscription: Subscription | null = null;
 
   ngOnInit(): void {
     if (!this.adminService.isLoggedIn()) {
@@ -30,36 +31,34 @@ export class AdminDashboard implements OnInit {
       return;
     }
 
-    // Setup debounced search
-    this.searchSubject.pipe(
+    // Setup debounced search with switchMap to cancel stale requests
+    this.searchSubscription = this.searchSubject.pipe(
       debounceTime(300),
-      distinctUntilChanged()
-    ).subscribe(query => {
-      this.performSearch(query);
+      distinctUntilChanged(),
+      switchMap(query => {
+        if (!query.trim()) {
+          this.isLoading = false;
+          return of([]);
+        }
+        this.isLoading = true;
+        return this.adminService.searchUsers(query).pipe(
+          catchError(() => of([]))
+        );
+      })
+    ).subscribe(users => {
+      this.filteredUsers = users;
+      this.isLoading = false;
     });
+  }
+
+  ngOnDestroy(): void {
+    this.searchSubscription?.unsubscribe();
+    this.searchSubscription = null;
+    this.searchSubject.complete();
   }
 
   onSearch(): void {
     this.searchSubject.next(this.searchQuery);
-  }
-
-  private performSearch(query: string): void {
-    if (!query.trim()) {
-      this.filteredUsers = [];
-      return;
-    }
-
-    this.isLoading = true;
-    this.adminService.searchUsers(query).subscribe({
-      next: (users) => {
-        this.filteredUsers = users;
-        this.isLoading = false;
-      },
-      error: (_err) => {
-        this.filteredUsers = [];
-        this.isLoading = false;
-      }
-    });
   }
 
   clearSearch(): void {
@@ -89,7 +88,7 @@ export class AdminDashboard implements OnInit {
   }
 
   onOpenMails(): void {
-    window.open('https://mail.hostinger.com/v2/auth/login', '_blank');
+    window.open('https://mail.hostinger.com/v2/auth/login', '_blank', 'noopener,noreferrer');
   }
 
   onLogout(): void {
