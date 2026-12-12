@@ -295,7 +295,7 @@ jobs:
           docker build -f pomodify-frontend/Dockerfile -t $REGISTRY/pomodify-frontend:$TAG_PR ./pomodify-frontend
 
       - name: Install Syft
-        uses: anchore/sbom-action/download-syft@v0.17.8
+        uses: anchore/sbom-action/download-syft@v0.24.4
 
       - name: Generate SBOM for backend image
         run: |
@@ -310,7 +310,7 @@ jobs:
           retention-days: 7
 
       - name: Scan backend image with Trivy (before push)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: '${{ env.REGISTRY }}/pomodify-backend:${{ env.TAG_PR }}'
           format: 'table'
@@ -330,7 +330,7 @@ jobs:
           retention-days: 7
 
       - name: Scan frontend image with Trivy (before push)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: '${{ env.REGISTRY }}/pomodify-frontend:${{ env.TAG_PR }}'
           format: 'table'
