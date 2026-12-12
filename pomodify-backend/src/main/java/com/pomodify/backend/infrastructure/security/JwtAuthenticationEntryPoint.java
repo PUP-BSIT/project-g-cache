@@ -22,7 +22,10 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                          AuthenticationException authException) throws IOException {
         String accept = request.getHeader("Accept");
         String xRequestedWith = request.getHeader("X-Requested-With");
-        boolean isApiRequest = (accept != null && accept.contains("application/json")) ||
+        String uri = request.getRequestURI();
+        boolean isAdminRoute = uri != null && (uri.startsWith("/admin") || uri.startsWith("/api/v2/admin"));
+        boolean isApiRequest = isAdminRoute ||
+                               (accept != null && accept.contains("application/json")) ||
                                (xRequestedWith != null && xRequestedWith.equalsIgnoreCase("XMLHttpRequest"));
 
         if (isApiRequest) {
