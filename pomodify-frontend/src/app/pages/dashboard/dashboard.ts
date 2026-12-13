@@ -13,7 +13,7 @@ import {
 import { Profile, ProfileData } from '../profile/profile';
 import { Auth } from '../../core/services/auth';
 import { DashboardService, DashboardMetrics, RecentSession } from '../../core/services/dashboard.service';
-import { SmartActionComponent, SmartActionMode } from '../../shared/components/smart-action/smart-action.component';
+import { SmartActionMode } from '../../shared/components/smart-action/smart-action.component';
 import { SmartActionWizardComponent } from './smart-action-wizard';
 import { ActivityService } from '../../core/services/activity.service';
 import { SuccessNotificationService } from '../../core/services/success-notification.service';
@@ -46,7 +46,6 @@ type Activity = {
   imports: [
     CommonModule,
     RouterModule,
-    SmartActionComponent,
     SmartActionWizardComponent,
     NotificationBellComponent,
   ],
@@ -82,6 +81,19 @@ export class Dashboard implements OnInit {
   protected smartActionWizardOpen = signal(false);
   smartActionMode: SmartActionMode = null;
 
+  @HostListener('window:pomodify:open-ai-planner')
+  onOpenAiPlannerFromAssistant(): void {
+    this.smartActionWizardOpen.set(true);
+  }
+
+  @HostListener('window:pomodify:assistant-action', ['$event'])
+  onAssistantAction(event: Event): void {
+    const mode = (event as CustomEvent<{ mode?: SmartActionMode }>)?.detail?.mode;
+    if (mode) {
+      this.onSmartActionSelected(mode);
+    }
+  }
+
   protected toggleSidebar(): void {
     this.sidebarExpanded.update((expanded: boolean) => !expanded);
   }
@@ -94,6 +106,14 @@ export class Dashboard implements OnInit {
     // Auto-collapse sidebar on mobile
     if (typeof window !== 'undefined' && window.innerWidth <= 768) {
       this.sidebarExpanded.set(false);
+    }
+    // Handle any pending action triggered by Pomo Assistant from another page
+    if (typeof sessionStorage !== 'undefined') {
+      const pending = sessionStorage.getItem('pomo_pending_action') as SmartActionMode | null;
+      if (pending) {
+        sessionStorage.removeItem('pomo_pending_action');
+        setTimeout(() => this.onSmartActionSelected(pending), 120);
+      }
     }
     this.loadDashboardMetrics();
     this.loadCategories();
@@ -356,10 +376,31 @@ export class Dashboard implements OnInit {
     return `${diffDays} days ago`;
   }
 
+  protected getSessionStatusLabel(status?: string): string {
+    switch ((status || '').toUpperCase()) {
+      case 'IN_PROGRESS': return 'In Progress';
+      case 'PAUSED': return 'Paused';
+      case 'NOT_STARTED': return 'Ready';
+      case 'COMPLETED': return 'Completed';
+      default: return 'Completed';
+    }
+  }
+
+  protected getSessionStatusClass(status?: string): string {
+    switch ((status || '').toUpperCase()) {
+      case 'IN_PROGRESS': return 'status-active';
+      case 'PAUSED': return 'status-paused';
+      case 'NOT_STARTED': return 'status-ready';
+      default: return 'status-completed';
+    }
+  }
+
   protected navigateToSession(session: RecentSession): void {
-    // For completed sessions shown in dashboard, navigate to the sessions list for that activity
-    // This is more appropriate since these are historical/completed sessions
-    // The session timer page is meant for active sessions
+    const st = (session.status || '').toUpperCase();
+    if (st === 'IN_PROGRESS' || st === 'PAUSED' || st === 'NOT_STARTED') {
+      this.router.navigate(['/activities', session.activityName, 'sessions', session.id]);
+      return;
+    }
     this.router.navigate(['/activities', session.activityName, 'sessions']);
   }
 

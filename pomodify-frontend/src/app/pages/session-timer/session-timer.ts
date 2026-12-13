@@ -8,7 +8,8 @@ import {
   afterNextRender,
   OnDestroy,
   numberAttribute,
-  PLATFORM_ID
+  PLATFORM_ID,
+  HostListener
 } from '@angular/core';
 import { CommonModule, isPlatformBrowser, DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
@@ -28,6 +29,7 @@ import { NotificationService } from '../../core/services/notification.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { environment } from '../../../environments/environment';
 import { Logger } from '../../core/services/logger.service';
+import { PomoAssistantService } from '../../core/services/pomo-assistant.service';
 
 /**
  * Session Timer Page - Main timer interface for Pomodoro sessions
@@ -59,7 +61,43 @@ export class SessionTimerComponent implements OnDestroy {
   private platformId = inject(PLATFORM_ID);
   private notificationService = inject(NotificationService);
   private settingsService = inject(SettingsService);
+  private pomoAssistantService = inject(PomoAssistantService);
   private document = inject(DOCUMENT);
+
+  @HostListener('window:pomodify:session-ai-suggest')
+  onPomoSuggestTasks(): void {
+    if (!this.isCompleted() && !this.isGeneratingAi()) {
+      this.generateAiTodos();
+    }
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  onKeyboardShortcut(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+      return;
+    }
+    if (this.isCompleted() || this.isAbandoned() || !this.session()) return;
+
+    if (event.code === 'Space') {
+      event.preventDefault();
+      if (this.isRunning()) {
+        this.pauseSession();
+      } else if (this.isNotStarted()) {
+        this.confirmAndStartSession();
+      } else if (this.isPaused()) {
+        if (this.isFreestyle() && this.showStartButton()) {
+          this.startPhase();
+        } else {
+          this.resumeSessionAction();
+        }
+      }
+    } else if (event.key.toLowerCase() === 'r' && this.isPaused()) {
+      event.preventDefault();
+      this.resetSession();
+    }
+  }
   
   // Store original title to restore on destroy
   private originalTitle = 'Pomodify';
@@ -88,6 +126,47 @@ export class SessionTimerComponent implements OnDestroy {
 
   // Notes panel toggle state
   protected notesExpanded = signal(true);
+  protected showNoteEditor = signal(true);
+  protected showCompletedTodos = signal(false);
+  protected recentlyAddedTodoIds = signal<Set<number>>(new Set());
+
+  protected activeTodos = computed(() => this.todos().filter(t => !t.done));
+  protected completedTodos = computed(() => this.todos().filter(t => t.done));
+  protected completedTodosCount = computed(() => this.completedTodos().length);
+  protected taskCompletionPercent = computed(() => {
+    const total = this.todos().length;
+    if (total === 0) return 0;
+    return Math.round((this.completedTodosCount() / total) * 100);
+  });
+
+  // Animated SVG progress ring around timer circle (r = 252, circumference ≈ 1583.36)
+  protected readonly ringCircumference = 2 * Math.PI * 252;
+  protected phaseProgressPercent = computed(() => {
+    const sess = this.session();
+    if (!sess) return 100;
+    const phaseMinutes = this.currentPhase() === 'FOCUS'
+      ? (sess.focusTimeInMinutes || 25)
+      : (sess.breakTimeInMinutes || 5);
+    const totalSeconds = Math.max(1, phaseMinutes * 60);
+    const remaining = Math.max(0, this.remainingSeconds());
+    return Math.min(100, Math.max(0, (remaining / totalSeconds) * 100));
+  });
+  protected ringDashOffset = computed(() => {
+    return this.ringCircumference * (1 - this.phaseProgressPercent() / 100);
+  });
+
+  // Contextual mascot message
+  protected mascotMessage = computed(() => {
+    if (this.isCompleted()) return 'Session complete!';
+    const total = this.todos().length;
+    const done = this.completedTodosCount();
+    if (total > 0 && done === total) return 'All tasks done!';
+    if (this.isRunning()) {
+      return this.currentPhase() === 'FOCUS' ? 'Stay Focused!' : 'Enjoy Your Break!';
+    }
+    if (total > 0 && done > 0) return `${done}/${total} done — keep going!`;
+    return 'Ready to focus?';
+  });
 
   // State signals
   session = signal<PomodoroSession | null>(null);
@@ -325,6 +404,18 @@ export class SessionTimerComponent implements OnDestroy {
   constructor() {
     // Tell notification service we're on the timer page
     this.notificationService.setOnTimerPage(true);
+
+    // Sync live timer & task state to Pomo Assistant for encouraging animations and bubble
+    effect(() => {
+      this.pomoAssistantService.updateSessionState({
+        active: true,
+        phase: this.currentPhase(),
+        isRunning: this.isRunning(),
+        isCompleted: this.isCompleted(),
+        isTimeLow: this.isTimeLow(),
+        message: this.mascotMessage(),
+      });
+    });
     
     // Load session data when component initializes
     effect(() => {
@@ -491,6 +582,7 @@ export class SessionTimerComponent implements OnDestroy {
   ngOnDestroy() {
     // Tell notification service we're leaving the timer page
     this.notificationService.setOnTimerPage(false);
+    this.pomoAssistantService.clearSessionState();
     
     // Clean up timer completion subscription
     if (this.timerCompleteSubscription) {
@@ -1754,6 +1846,48 @@ export class SessionTimerComponent implements OnDestroy {
     this.notesExpanded.update(v => !v);
   }
 
+  /**
+   * Toggle the bottom notes/tip textarea visibility
+   */
+  protected toggleNoteEditor(): void {
+    this.showNoteEditor.update(v => !v);
+  }
+
+  /**
+   * Toggle visibility of completed todos drawer
+   */
+  protected toggleCompletedTodos(): void {
+    this.showCompletedTodos.update(v => !v);
+    if (this.showCompletedTodos()) {
+      setTimeout(() => this.autoExpandAllTodos(), 40);
+    }
+  }
+
+  private highlightAndScrollTodos(newIds: number[]): void {
+    if (newIds.length === 0) return;
+    this.recentlyAddedTodoIds.update(prev => {
+      const next = new Set(prev);
+      newIds.forEach(id => next.add(id));
+      return next;
+    });
+    this.scheduleTimeout(() => {
+      this.recentlyAddedTodoIds.update(prev => {
+        const next = new Set(prev);
+        newIds.forEach(id => next.delete(id));
+        return next;
+      });
+    }, 2600);
+    setTimeout(() => {
+      this.autoExpandAllTodos();
+      if (typeof document !== 'undefined') {
+        const listEl = document.querySelector('.todo-list');
+        if (listEl) {
+          listEl.scrollTo({ top: listEl.scrollHeight, behavior: 'smooth' });
+        }
+      }
+    }, 60);
+  }
+
   protected addTodo(): void {
     const newTodo = {
       id: this.nextTodoId++,
@@ -1763,6 +1897,7 @@ export class SessionTimerComponent implements OnDestroy {
     this.todos.update(list => [...list, newTodo]);
     this.persistTodos();
     this.onTodosChanged();
+    this.highlightAndScrollTodos([newTodo.id]);
   }
 
   /**
@@ -1784,28 +1919,57 @@ export class SessionTimerComponent implements OnDestroy {
     this.aiService.suggestNextStep({ activityId: actId, currentTodos }).subscribe({
       next: (response) => {
         Logger.log('✨ AI suggestion received:', response);
-        
-        // Parse the suggested note into todo items
-        const suggestions = this.parseAiSuggestionToTodos(response.suggestedNote);
-        
+
+        // Parse the suggested note into todo items and filter out duplicates of existing todos
+        const existingNormalized = new Set(
+          this.todos()
+            .map(t => (t.text || '').trim().toLowerCase())
+            .filter(t => t.length > 0)
+        );
+        const suggestions = this.parseAiSuggestionToTodos(response.suggestedNote)
+          .filter(text => {
+            const norm = text.trim().toLowerCase();
+            if (!norm || existingNormalized.has(norm)) return false;
+            existingNormalized.add(norm);
+            return true;
+          })
+          .slice(0, 3);
+
         // Add each suggestion as a new todo
+        const addedIds: number[] = [];
         suggestions.forEach(text => {
           const newTodo = {
             id: this.nextTodoId++,
             text: text,
             done: false
           };
+          addedIds.push(newTodo.id);
           this.todos.update(list => [...list, newTodo]);
         });
-        
+
         this.persistTodos();
         this.onTodosChanged();
+
+        // Also update the session tip/notes if AI returned a tip
+        const rawTip = (response.suggestedTip || '').trim();
+        if (rawTip) {
+          const formattedTip = rawTip.startsWith('💡') ? rawTip : `💡 Tip: ${rawTip.replace(/^tip:\s*/i, '')}`;
+          const currentNotes = (this.notes || '').trim();
+          if (!currentNotes || currentNotes.startsWith('💡 Tip:')) {
+            this.notes = formattedTip;
+          } else {
+            this.notes = `${currentNotes}\n\n${formattedTip}`;
+          }
+          this.saveNotesToLocalStorage();
+          this.saveNotesToBackend();
+        }
+
         this.isGeneratingAi.set(false);
-        
-        // Auto-expand all todo textareas after a short delay to allow DOM to update
-        setTimeout(() => this.autoExpandAllTodos(), 50);
-        
-        Logger.log(`✅ Added ${suggestions.length} AI-suggested todo(s)`);
+
+        // Scroll new todos into view and highlight them
+        this.highlightAndScrollTodos(addedIds);
+
+        Logger.log(`✅ Added ${suggestions.length} AI-suggested todo(s) and updated tip`);
       },
       error: (_err) => {
         this.isGeneratingAi.set(false);

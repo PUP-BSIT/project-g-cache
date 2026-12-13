@@ -5,20 +5,12 @@
  * Usage: Import 'API' and use it to get full URLs.
  */
 
-// 1. BASE URL
-const BASE_URL = "https://api.pomodify.site";
-// const BASE_URL = "http://localhost:8081";
+import { environment } from '../../../environments/environment';
 
-export const OAUTH2_GOOGLE_URL = "https://api.pomodify.site/api/v2/auth/oauth2/google";
+// 1. BASE URL & ROOT (derived from Angular environment: local dev vs prod)
+const ROOT = environment.apiUrl;
 
-// 2. API VERSION
-// ------------------------
-const API_VERSION = "/api/v2";
-
-// 3. ROOT URL CONSTRUCTION
-// ------------------------
-// Combines BASE_URL + "/api/v2"
-const ROOT = `${BASE_URL}${API_VERSION}`;
+export const OAUTH2_GOOGLE_URL = `${ROOT}/auth/oauth2/google`;
 
 // 4. ENDPOINTS
 // ------------------------

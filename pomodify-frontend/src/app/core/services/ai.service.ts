@@ -13,6 +13,7 @@ export interface AiSuggestionResponse {
   suggestedNote: string;
   motivationLevel: 'LOW' | 'MED' | 'HIGH' | string;
   isFallback: boolean;
+  suggestedTip?: string;
 }
 
 // Smart-Action System interfaces

@@ -31,21 +31,28 @@ public class JwtCookieToAuthHeaderFilter extends OncePerRequestFilter {
         String authHeader = request.getHeader("Authorization");
         if (authHeader == null || authHeader.isEmpty()) {
             if (request.getCookies() != null) {
+                boolean isAdminRoute = uri != null && (uri.startsWith("/admin") || uri.startsWith("/api/v2/admin"));
+                String targetCookieName = isAdminRoute ? "adminAccessToken" : "accessToken";
+                String cookieToken = null;
                 for (Cookie cookie : request.getCookies()) {
-                    if ("accessToken".equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isEmpty()) {
-                        // Wrap the request to add the Authorization header
-                        HttpServletRequestWrapper wrapped = new HttpServletRequestWrapper(request) {
-                            @Override
-                            public String getHeader(String name) {
-                                if ("Authorization".equalsIgnoreCase(name)) {
-                                    return "Bearer " + cookie.getValue();
-                                }
-                                return super.getHeader(name);
-                            }
-                        };
-                        filterChain.doFilter((jakarta.servlet.ServletRequest) wrapped, (jakarta.servlet.ServletResponse) response);
-                        return;
+                    if (targetCookieName.equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isEmpty()) {
+                        cookieToken = cookie.getValue();
+                        break;
                     }
+                }
+                if (cookieToken != null) {
+                    final String resolvedToken = cookieToken;
+                    HttpServletRequestWrapper wrapped = new HttpServletRequestWrapper(request) {
+                        @Override
+                        public String getHeader(String name) {
+                            if ("Authorization".equalsIgnoreCase(name)) {
+                                return "Bearer " + resolvedToken;
+                            }
+                            return super.getHeader(name);
+                        }
+                    };
+                    filterChain.doFilter((jakarta.servlet.ServletRequest) wrapped, (jakarta.servlet.ServletResponse) response);
+                    return;
                 }
             }
         }

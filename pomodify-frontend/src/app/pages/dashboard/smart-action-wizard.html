@@ -6,6 +6,18 @@
       @switch (state()) {
         @case ('idle') {
           <form (ngSubmit)="startGeneration()">
+            <div class="assistant-welcome">
+              <img
+                src="/assets/images/pomodify-mascoot.png"
+                alt="Pomodify AI Assistant"
+                class="assistant-mascot" />
+              <div class="assistant-speech">
+                <span class="assistant-badge">
+                  <i class="fa-solid fa-sparkles"></i> Pomo • AI Study Assistant
+                </span>
+                <p>Hi! I'm Pomo. Tell me what you want to learn or work on, and I'll craft a tailored study plan for you.</p>
+              </div>
+            </div>
             <h2>What do you want to focus on?</h2>
             <textarea 
               #topicTextarea
@@ -23,20 +35,32 @@
         
         @case ('generating') {
           <div class="generating-state">
+            <img
+              src="/assets/images/pomodify-mascoot.png"
+              alt="Pomodify AI Assistant thinking"
+              class="assistant-mascot thinking" />
             <div class="magic-loader">
               <div class="sparkle sparkle-1">✦</div>
               <div class="sparkle sparkle-2">✧</div>
               <div class="sparkle sparkle-3">✦</div>
               <div class="loading-spinner"></div>
             </div>
-            <p class="generating-text">Crafting personalized plans...</p>
+            <p class="generating-text">Crafting personalized plans for you...</p>
           </div>
         }
         
         @case ('preview') {
           <div class="preview-container">
-            <h2 class="preview-title">Choose Your Path</h2>
-            <p class="preview-subtitle">Select the plan that matches your current skill level</p>
+            <div class="preview-assistant-header">
+              <img
+                src="/assets/images/pomodify-mascoot.png"
+                alt="Pomodify AI Assistant"
+                class="assistant-mascot compact" />
+              <div class="preview-assistant-copy">
+                <h2 class="preview-title">Choose Your Path</h2>
+                <p class="preview-subtitle">I put together two tailored plans — pick the level that fits you best!</p>
+              </div>
+            </div>
             
             <div class="plans-grid">
               <!-- Beginner Plan Card -->

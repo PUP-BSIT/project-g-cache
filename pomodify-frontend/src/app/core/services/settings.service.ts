@@ -174,47 +174,149 @@ export class SettingsService {
   // Play notification sound
   // Keep a reference to prevent garbage collection during playback
   private currentAudio: HTMLAudioElement | null = null;
-  
-  playSound(type?: 'bell' | 'chime' | 'digital' | 'soft') {
-    const settings = this.settingsSignal();
-    if (!settings.sound.enabled) {
-      Logger.log('Sound disabled in settings, skipping playback');
-      return;
+  private audioContext: AudioContext | null = null;
+  private audioUnlockBound = false;
+
+  private ensureAudioUnlockListener(): void {
+    if (this.audioUnlockBound || typeof window === 'undefined') return;
+    this.audioUnlockBound = true;
+    const unlock = () => {
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          if (!this.audioContext) {
+            this.audioContext = new AudioCtx();
+          }
+          if (this.audioContext.state === 'suspended') {
+            this.audioContext.resume().catch(() => {});
+          }
+        }
+      } catch {
+        // Ignore unlock errors
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+  }
+
+  private playWebAudioFallback(soundType: 'bell' | 'chime' | 'digital' | 'soft', volumeFraction: number): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return false;
+      if (!this.audioContext) {
+        this.audioContext = new AudioCtx();
+      }
+      if (this.audioContext.state === 'suspended') {
+        this.audioContext.resume().catch(() => {});
+      }
+
+      const ctx = this.audioContext;
+      const now = ctx.currentTime;
+      const gainLevel = Math.max(0.05, Math.min(1, volumeFraction)) * 0.35;
+
+      const patterns: Record<'bell' | 'chime' | 'digital' | 'soft', Array<{ freq: number; start: number; dur: number; type: OscillatorType }>> = {
+        bell: [
+          { freq: 880, start: 0, dur: 0.45, type: 'sine' },
+          { freq: 1318.5, start: 0.08, dur: 0.55, type: 'triangle' }
+        ],
+        chime: [
+          { freq: 523.25, start: 0, dur: 0.25, type: 'sine' },
+          { freq: 659.25, start: 0.14, dur: 0.28, type: 'sine' },
+          { freq: 783.99, start: 0.28, dur: 0.45, type: 'sine' }
+        ],
+        digital: [
+          { freq: 987.77, start: 0, dur: 0.12, type: 'square' },
+          { freq: 987.77, start: 0.18, dur: 0.12, type: 'square' },
+          { freq: 1318.5, start: 0.36, dur: 0.2, type: 'square' }
+        ],
+        soft: [
+          { freq: 587.33, start: 0, dur: 0.35, type: 'sine' },
+          { freq: 880, start: 0.18, dur: 0.45, type: 'sine' }
+        ]
+      };
+
+      for (const note of patterns[soundType]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = note.type;
+        osc.frequency.setValueAtTime(note.freq, now + note.start);
+        gain.gain.setValueAtTime(0.0001, now + note.start);
+        gain.gain.exponentialRampToValueAtTime(gainLevel, now + note.start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + note.start);
+        osc.stop(now + note.start + note.dur + 0.02);
+      }
+      return true;
+    } catch {
+      return false;
     }
-    
+  }
+
+  playSound(type?: 'bell' | 'chime' | 'digital' | 'soft', forcePlay = false): boolean {
+    this.ensureAudioUnlockListener();
+    const settings = this.settingsSignal();
+    if (!forcePlay && !settings.sound.enabled) {
+      Logger.log('Sound disabled in settings, skipping playback');
+      return false;
+    }
+
     const soundType = type || settings.sound.type;
-    const soundPath = `assets/sounds/${soundType}.wav`;
-    
+    // Always use absolute root-relative path so nested routes (/activities/.../sessions/:id) resolve cleanly
+    const soundPath = `/assets/sounds/${soundType}.wav`;
+    const volumeFraction = Math.max(0, Math.min(1, settings.sound.volume / 100));
+
     Logger.log('🔊 Attempting to play sound:', soundType, 'from path:', soundPath);
-    
+
     // Stop any currently playing sound
     if (this.currentAudio) {
       this.currentAudio.pause();
+      this.currentAudio.currentTime = 0;
       this.currentAudio = null;
     }
-    
-    const audio = new Audio(soundPath);
-    this.currentAudio = audio;
-    audio.volume = settings.sound.volume / 100;
-    
-    Logger.log('🔊 Playing sound:', soundType, 'at volume:', audio.volume, '(', settings.sound.volume, '%)');
-    
-    audio.play()
-      .then(() => {
-        Logger.log('🔊 Sound started playing successfully:', soundType);
-      })
-      .catch(err => {
-        Logger.warn('🔇 Could not play sound:', err);
-        Logger.warn('🔇 This may be due to browser autoplay restrictions. User interaction may be required first.');
-      });
-    
-    // Clean up reference after playback
-    audio.onended = () => {
-      Logger.log('🔊 Sound finished playing:', soundType);
-      if (this.currentAudio === audio) {
-        this.currentAudio = null;
+
+    if (volumeFraction === 0) {
+      return true;
+    }
+
+    try {
+      const audio = new Audio(soundPath);
+      this.currentAudio = audio;
+      audio.volume = volumeFraction;
+
+      Logger.log('🔊 Playing sound:', soundType, 'at volume:', audio.volume, '(', settings.sound.volume, '%)');
+
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            Logger.log('🔊 Sound started playing successfully:', soundType);
+          })
+          .catch(err => {
+            Logger.warn('🔇 Audio element playback blocked/failed, falling back to Web Audio:', err);
+            this.playWebAudioFallback(soundType, volumeFraction);
+          });
       }
-    };
+
+      audio.onerror = () => {
+        Logger.warn('🔇 Audio file load error, falling back to Web Audio:', soundPath);
+        this.playWebAudioFallback(soundType, volumeFraction);
+      };
+
+      // Clean up reference after playback
+      audio.onended = () => {
+        Logger.log('🔊 Sound finished playing:', soundType);
+        if (this.currentAudio === audio) {
+          this.currentAudio = null;
+        }
+      };
+      return true;
+    } catch (err) {
+      Logger.warn('🔇 Audio playback threw, falling back to Web Audio:', err);
+      return this.playWebAudioFallback(soundType, volumeFraction);
+    }
   }
   
 

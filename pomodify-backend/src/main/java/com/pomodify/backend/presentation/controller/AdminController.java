@@ -38,7 +38,7 @@ public class AdminController {
 
             boolean isSecure = request.isSecure()
                     || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"));
-            ResponseCookie cookie = ResponseCookie.from("accessToken", token)
+            ResponseCookie cookie = ResponseCookie.from("adminAccessToken", token)
                     .httpOnly(true)
                     .secure(isSecure)
                     .path("/")

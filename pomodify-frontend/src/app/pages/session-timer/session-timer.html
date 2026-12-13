@@ -23,40 +23,33 @@
     <div class="container">
       <!-- Header -->
       <header class="session-header">
-        <button class="btn-back" (click)="goBack()">
+        <button class="btn-back" (click)="goBack()" aria-label="Go back" title="Back">
           <i class="fa-solid fa-arrow-left"></i>
           <span>Back</span>
         </button>
         <h1 class="activity-title">{{ activityTitle() }}</h1>
+        <div class="session-meta-pill">
+          <span class="meta-chip"><i class="fa-solid fa-clock"></i> {{ sess.focusTimeInMinutes || 25 }}m / {{ sess.breakTimeInMinutes || 5 }}m</span>
+          <span class="meta-chip subtle">{{ sessionTypeDisplay() }}</span>
+        </div>
       </header>
 
       <!-- Main Content: Timer and Notes Side by Side -->
       <div class="main-content-wrapper">
         <!-- Left Side: Timer Circle -->
         <div class="timer-section">
-          <!-- Mascot Character - Companion beside timer -->
-          <div class="mascot-container" 
-               [class.celebrating]="isCompleted()"
-               [class.bouncing]="isRunning()"
-               [class.idle]="isNotStarted() || isPaused()"
-               [class.shake]="isTimeLow()">
-            <img src="/assets/images/pomodify-mascoot.png" 
-                 alt="Pomodify Mascot" 
-                 class="mascot-character"
-                 [class.focus-mode]="currentPhase() === 'FOCUS'"
-                 [class.break-mode]="currentPhase() === 'BREAK'">
-            <!-- Speech bubble for motivation -->
-            <div class="mascot-bubble" 
-                 [class.show]="isRunning()">
-              @if (currentPhase() === 'FOCUS') {
-                <span>Stay Focused! <i class="fa-solid fa-bullseye"></i></span>
-              } @else {
-                <span>Enjoy Your Break! <i class="fa-solid fa-star"></i></span>
-              }
-            </div>
-          </div>
-
-          <div class="timer-circle">
+          <div class="timer-circle" [class.is-running]="isRunning()">
+            <!-- Live SVG Progress Ring -->
+            <svg class="timer-progress-ring" viewBox="0 0 520 520" aria-hidden="true">
+              <circle class="ring-track" cx="260" cy="260" r="252"></circle>
+              <circle
+                class="ring-progress"
+                cx="260"
+                cy="260"
+                r="252"
+                [attr.stroke-dasharray]="ringCircumference"
+                [attr.stroke-dashoffset]="ringDashOffset()"></circle>
+            </svg>
             <!-- Top: Session Type and Progress -->
             <div class="timer-top">
               <span class="session-type">{{ sessionTypeDisplay() }}</span>
@@ -254,10 +247,15 @@
         <!-- Right Side: Notes and Todo Panel (hidden for ABANDONED sessions) -->
         @if (!isAbandoned()) {
         <div class="notes-panel" [class.read-only]="isCompleted()" [class.collapsed]="!notesExpanded()">
-          <!-- Header: Notes label and TODO button -->
+          <!-- Header: Tasks label and actions -->
           <div class="panel-header">
             <button class="notes-toggle-btn" (click)="toggleNotesPanel()">
-              <span class="notes-label">Notes:</span>
+              <span class="notes-label">Tasks</span>
+              @if (todos().length > 0) {
+                <span class="todo-count-badge" title="Completed / Total tasks">
+                  {{ completedTodosCount() }}/{{ todos().length }}
+                </span>
+              }
               <i class="fa-solid fa-chevron-down toggle-icon" [class.rotated]="!notesExpanded()"></i>
             </button>
             @if (isCompleted()) {
@@ -267,20 +265,33 @@
               </span>
             }
             <div class="header-actions">
+              @if (notesExpanded()) {
+                <button
+                  type="button"
+                  class="btn-toggle-note"
+                  [class.active]="showNoteEditor()"
+                  [class.has-note]="!showNoteEditor() && notes.trim().length > 0"
+                  (click)="toggleNoteEditor()"
+                  [title]="showNoteEditor() ? 'Hide notes & tip' : 'Show notes & tip'"
+                  [attr.aria-label]="showNoteEditor() ? 'Hide notes & tip' : 'Show notes & tip'">
+                  <i class="fa-solid fa-pen-to-square"></i>
+                </button>
+              }
               @if (!isCompleted() && notesExpanded()) {
                 <button 
+                  type="button"
                   class="btn-ai-suggest" 
                   (click)="generateAiTodos()"
                   [disabled]="isGeneratingAi()"
-                  title="AI will suggest todos based on your activity and previous sessions">
+                  title="AI will suggest 3 new todos and a study tip">
                   @if (isGeneratingAi()) {
                     <i class="fa-solid fa-spinner fa-spin"></i>
                   } @else {
                     <i class="fa-solid fa-wand-magic-sparkles"></i>
                   }
                 </button>
-                <button class="btn-add-todo" (click)="addTodo()">
-                  <span class="todo-label">TODO</span>
+                <button type="button" class="btn-add-todo" (click)="addTodo()">
+                  <span class="todo-label">Add task</span>
                   <i class="fa-solid fa-plus"></i>
                 </button>
               }
@@ -289,20 +300,28 @@
 
           <!-- Collapsible Content -->
           @if (notesExpanded()) {
-            <!-- Todo List -->
-            <div class="todo-list">
-              @for (todo of todos(); track todo.id) {
-                <div class="todo-item" [class.todo-done]="todo.done">
+            @if (todos().length > 0) {
+              <div class="task-progress-bar" [title]="taskCompletionPercent() + '% completed'">
+                <div class="task-progress-fill" [style.width.%]="taskCompletionPercent()"></div>
+              </div>
+            }
+
+            <!-- Todo List (Active items on top, Completed items collapsible) -->
+            <div class="todo-list" [class.expanded-list]="!showNoteEditor()">
+              @for (todo of activeTodos(); track todo.id) {
+                <div
+                  class="todo-item"
+                  [class.todo-new]="recentlyAddedTodoIds().has(todo.id)">
                   <input 
                     type="checkbox" 
                     class="todo-checkbox"
                     [checked]="todo.done"
                     (change)="toggleTodo(todo.id)"
                     [disabled]="isCompleted()"
-                    [id]="'todo-' + todo.id">
+                    [id]="'todo-' + todo.id"
+                    [attr.aria-label]="'Mark task complete: ' + (todo.text || 'Todo item')">
                   <textarea
                     class="todo-text"
-                    [class.todo-checked]="todo.done"
                     [value]="todo.text"
                     (input)="updateTodoText(todo.id, $any($event.target).value); autoExpandTodo($event)"
                     [readonly]="isCompleted()"
@@ -312,6 +331,7 @@
                     wrap="soft"></textarea>
                   @if (!isCompleted()) {
                     <button 
+                      type="button"
                       class="btn-remove-todo"
                       (click)="removeTodo(todo.id)"
                       title="Remove">
@@ -320,16 +340,91 @@
                   }
                 </div>
               }
+
+              @if (activeTodos().length === 0 && completedTodos().length > 0) {
+                <div class="all-done-banner">
+                  <i class="fa-solid fa-circle-check"></i>
+                  <span>All tasks completed!</span>
+                </div>
+              }
+
+              @if (completedTodos().length > 0) {
+                <div class="completed-todos-section">
+                  <button
+                    type="button"
+                    class="completed-toggle-btn"
+                    (click)="toggleCompletedTodos()"
+                    [attr.aria-expanded]="showCompletedTodos()">
+                    <span class="completed-toggle-label">
+                      <i class="fa-solid fa-check-double"></i>
+                      Completed ({{ completedTodos().length }})
+                    </span>
+                    <i class="fa-solid fa-chevron-down completed-chevron" [class.expanded]="showCompletedTodos()"></i>
+                  </button>
+
+                  @if (showCompletedTodos()) {
+                    <div class="completed-todos-list">
+                      @for (todo of completedTodos(); track todo.id) {
+                        <div class="todo-item todo-done">
+                          <input 
+                            type="checkbox" 
+                            class="todo-checkbox"
+                            [checked]="todo.done"
+                            (change)="toggleTodo(todo.id)"
+                            [disabled]="isCompleted()"
+                            [id]="'todo-' + todo.id"
+                            [attr.aria-label]="'Mark task incomplete: ' + (todo.text || 'Todo item')">
+                          <textarea
+                            class="todo-text todo-checked"
+                            [value]="todo.text"
+                            (input)="updateTodoText(todo.id, $any($event.target).value); autoExpandTodo($event)"
+                            [readonly]="isCompleted()"
+                            [id]="'todo-text-' + todo.id"
+                            placeholder="Todo item"
+                            rows="1"
+                            wrap="soft"></textarea>
+                          @if (!isCompleted()) {
+                            <button 
+                              type="button"
+                              class="btn-remove-todo"
+                              (click)="removeTodo(todo.id)"
+                              title="Remove">
+                              <i class="fa-solid fa-x"></i>
+                            </button>
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              }
             </div>
 
-            <!-- Notes Textarea at Bottom -->
-            <textarea 
-              class="notes-textarea"
-              [value]="notes"
-              (input)="onNotesChanged($event)"
-              (blur)="saveNotes()"
-              [readonly]="isCompleted()"
-              placeholder="Add your notes here..."></textarea>
+            <!-- Hideable Notes & Tip Textarea -->
+            @if (showNoteEditor()) {
+              <div class="notes-editor-section">
+                <div class="notes-editor-header">
+                  <span class="notes-editor-title">
+                    <i class="fa-solid fa-book-open"></i>
+                    Notes and tip
+                  </span>
+                  <button
+                    type="button"
+                    class="btn-hide-note"
+                    (click)="toggleNoteEditor()"
+                    title="Hide notes">
+                    <i class="fa-solid fa-eye-slash"></i>
+                  </button>
+                </div>
+                <textarea 
+                  class="notes-textarea"
+                  [value]="notes"
+                  (input)="onNotesChanged($event)"
+                  (blur)="saveNotes()"
+                  [readonly]="isCompleted()"
+                  placeholder="Add your notes or click the AI wand for a study tip..."></textarea>
+              </div>
+            }
           }
         </div>
         }

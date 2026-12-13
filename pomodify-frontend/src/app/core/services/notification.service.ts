@@ -407,48 +407,7 @@ export class NotificationService {
    * Returns true if notification was sent, false if not supported/denied
    */
   private async tryMobileBrowserNotification(context: NotificationContext): Promise<boolean> {
-    try {
-      if (!('Notification' in window)) {
-        Logger.log('Notification API not available on this device');
-        return false;
-      }
-
-      let permission = Notification.permission;
-
-      if (permission === 'default') {
-        Logger.log('Requesting notification permission on mobile...');
-        permission = await Notification.requestPermission();
-      }
-
-      if (permission === 'granted') {
-        Logger.log('Permission granted, sending mobile browser notification...');
-        
-        const notification = new Notification(context.title, {
-          body: context.body,
-          icon: '/assets/images/logo.png',
-          tag: 'pomodify-session',
-          requireInteraction: true 
-        });
-
-        notification.onclick = () => {
-          Logger.log('Mobile notification clicked - focusing window');
-          window.focus();
-          notification.close();
-        };
-
-        Logger.log('Mobile browser notification sent successfully!');
-        return true;
-      }
-
-      if (permission === 'denied') {
-        Logger.log('Notification permission denied on mobile');
-      }
-
-      return false;
-    } catch (error) {
-      Logger.log('Mobile browser notification failed:', error);
-      return false;
-    }
+    return this.sendPushNotification(context, this.authService.getAccessToken());
   }
 
   /**
@@ -539,64 +498,112 @@ export class NotificationService {
   }
 
   /**
-   * Send push notification (desktop notification)
-   * Only sends a single browser notification - no FCM to avoid duplicates
+   * Current browser Notification API permission status
    */
-  private async sendPushNotification(context: NotificationContext, _jwt: string | null): Promise<void> {
+  getPermissionStatus(): NotificationPermission | 'unsupported' {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      return 'unsupported';
+    }
+    return Notification.permission;
+  }
+
+  /**
+   * Request Notification permission (should be called from a user gesture such as Settings toggle or Test button)
+   */
+  async requestPermission(): Promise<NotificationPermission | 'unsupported'> {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      return 'unsupported';
+    }
+    if (Notification.permission === 'granted') {
+      return 'granted';
+    }
     try {
+      const result = await Notification.requestPermission();
+      return result;
+    } catch (error) {
+      Logger.warn('Notification permission request failed:', error);
+      return Notification.permission;
+    }
+  }
+
+  /**
+   * Send push notification (desktop / PWA notification)
+   * Prefers ServiceWorkerRegistration.showNotification (works in installed PWAs, mobile, and background tabs),
+   * with direct Notification API fallback.
+   */
+  private async sendPushNotification(context: NotificationContext, _jwt: string | null): Promise<boolean> {
+    try {
+      if (typeof window === 'undefined' || !('Notification' in window)) {
+        Logger.log('Notification API not supported in this browser');
+        return false;
+      }
+
       Logger.log('Sending desktop push notification:', context.title);
-      
-      // Check notification permission first
+
       let permission = Notification.permission;
-      
       if (permission === 'default') {
         Logger.log('Requesting notification permission...');
         permission = await Notification.requestPermission();
       }
-      
-      if (permission === 'granted') {
-        // Send browser notification directly (most reliable)
-        Logger.log('Permission granted, sending desktop notification...');
-        
-        try {
-          const notification = new Notification(context.title, {
-            body: context.body,
-            icon: '/assets/images/logo.png',
-            tag: 'pomodify-session' // Same tag prevents duplicate notifications
-          });
-          
-          // Add click handler to focus the app
-          notification.onclick = () => {
-            Logger.log('Notification clicked - focusing window');
-            window.focus();
-            notification.close();
-          };
-          
-          Logger.log('🎉 Desktop notification sent successfully!');
-          
-        } catch (notificationError) {
-          Logger.log('Notification creation failed:', notificationError);
-          
-          // Ultra-simple fallback
-          try {
-            new Notification(context.title);
-            Logger.log('Fallback notification sent');
-          } catch (fallbackError) {
-            Logger.log('Even fallback notification failed:', fallbackError);
-          }
-        }
-        
-        // NOTE: Removed FCM initialization here to prevent duplicate notifications
-        // FCM should only be initialized once during app startup, not on every notification
-        
-      } else if (permission === 'denied') {
-        Logger.log('Notification permission denied by user');
-      } else {
-        Logger.log('Notification permission not available');
+
+      if (permission !== 'granted') {
+        Logger.log('Notification permission not granted:', permission);
+        return false;
       }
-      
+
+      const tag = `pomodify-${context.type || 'timer'}-${Date.now()}`;
+      const options: NotificationOptions = {
+        body: context.body,
+        icon: '/assets/images/logo.png',
+        badge: '/assets/images/favicon-32x32.png',
+        tag,
+        requireInteraction: false,
+        silent: false,
+        data: {
+          url: window.location.pathname || '/dashboard'
+        }
+      };
+
+      // Prefer active Service Worker registration (required for installed PWAs & Android Chrome)
+      if ('serviceWorker' in navigator) {
+        try {
+          const registration = await Promise.race([
+            navigator.serviceWorker.ready,
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500))
+          ]);
+          if (registration && typeof registration.showNotification === 'function') {
+            await registration.showNotification(context.title, options);
+            Logger.log('🎉 Service Worker notification sent successfully!');
+            return true;
+          }
+        } catch (swError) {
+          Logger.warn('Service Worker showNotification failed, falling back to Notification API:', swError);
+        }
+      }
+
+      // Direct Notification API fallback
+      try {
+        const notification = new Notification(context.title, options);
+        notification.onclick = () => {
+          Logger.log('Notification clicked - focusing window');
+          window.focus();
+          notification.close();
+        };
+        Logger.log('🎉 Desktop notification sent successfully!');
+        return true;
+      } catch (notificationError) {
+        Logger.warn('Notification creation failed:', notificationError);
+        try {
+          new Notification(context.title, { body: context.body });
+          return true;
+        } catch (fallbackError) {
+          Logger.warn('Even fallback notification failed:', fallbackError);
+          return false;
+        }
+      }
     } catch (error) {
-      Logger.log('Failed to send push notification:', error);
+      Logger.warn('Failed to send push notification:', error);
+      return false;
     }
   }
 
@@ -637,29 +644,32 @@ export class NotificationService {
   }
 
   /**
-   * Test desktop notification directly
+   * Test desktop notification + sound directly from a user gesture
    */
-  async testDesktopNotification(): Promise<void> {
-    Logger.log('Testing desktop notification from service...');
-    
-    const testContext: NotificationContext = {
-      title: 'Pomodify Test Notification',
-      body: 'Test notification from NotificationService!',
-      type: 'phase-complete',
-      activityTitle: 'Test Activity'
-    };
-    
-    const settings = this.settingsService.getSettings();
-    const jwt = this.authService.getAccessToken();
-    
-    Logger.log('Test settings:', { notifications: settings.notifications, sound: settings.sound.enabled });
-    
-    if (!settings.notifications) {
-      Logger.log('Notifications are disabled in settings. Enabling temporarily for test...');
-      await this.sendPushNotification(testContext, jwt);
-    } else {
-      await this.sendPushNotification(testContext, jwt);
+  async testDesktopNotification(): Promise<{
+    notificationSent: boolean;
+    permission: NotificationPermission | 'unsupported';
+    soundPlayed: boolean;
+  }> {
+    Logger.log('Testing desktop notification and sound from service...');
+
+    const soundPlayed = this.settingsService.playSound(undefined, true);
+    const permission = await this.requestPermission();
+
+    if (permission !== 'granted') {
+      return { notificationSent: false, permission, soundPlayed };
     }
+
+    const testContext: NotificationContext = {
+      title: 'Pomodify Alert Ready',
+      body: 'Desktop notifications and timer sounds are working.',
+      type: 'phase-complete',
+      activityTitle: 'Settings Test'
+    };
+
+    const jwt = this.authService.getAccessToken();
+    const notificationSent = await this.sendPushNotification(testContext, jwt);
+    return { notificationSent, permission, soundPlayed };
   }
 
   /**

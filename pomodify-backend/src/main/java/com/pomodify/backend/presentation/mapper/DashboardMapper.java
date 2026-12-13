@@ -41,6 +41,7 @@ public class DashboardMapper {
                         .cyclesCompleted(s.getCyclesCompleted())
                         .focusHours(secondsToHours(s.getFocusSeconds()))
                         .notePreview(resolveNotePreview(s.getNotePreview(), layout))
+                        .status(s.getStatus())
                         .build()).toList())
                 .build();
     }

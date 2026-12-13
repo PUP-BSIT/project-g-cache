@@ -81,7 +81,8 @@ public class AiController {
         return ResponseEntity.ok(new AiSuggestionResponse(
                 result.getSuggestedNote(),
                 result.getMotivationLevel(),
-                result.isFallback()
+                result.isFallback(),
+                result.getSuggestedTip()
         ));
     }
 

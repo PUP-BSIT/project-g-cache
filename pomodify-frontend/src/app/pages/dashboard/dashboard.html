@@ -29,13 +29,15 @@
       }
     </div>
 
-    <nav class="nav-icons">
+    <nav class="nav-icons" aria-label="Main navigation">
       <button
         class="nav-icon"
         routerLink="/dashboard"
         routerLinkActive="active"
         [routerLinkActiveOptions]="{ exact: true }"
         (click)="toggleSidebar()"
+        aria-label="Dashboard"
+        title="Dashboard"
       >
         <i class="fa-solid fa-layer-group"></i>
         @if (sidebarExpanded()) {
@@ -47,6 +49,8 @@
         routerLink="/activities"
         routerLinkActive="active"
         [routerLinkActiveOptions]="{ exact: true }"
+        aria-label="Activities"
+        title="Activities"
       >
         <i class="fa-solid fa-list-check"></i>
         @if (sidebarExpanded()) {
@@ -58,6 +62,8 @@
         routerLink="/report"
         routerLinkActive="active"
         [routerLinkActiveOptions]="{ exact: true }"
+        aria-label="Reports"
+        title="Reports"
       >
         <i class="fa-solid fa-chart-line"></i>
         @if (sidebarExpanded()) {
@@ -69,6 +75,8 @@
         routerLink="/settings"
         routerLinkActive="active"
         [routerLinkActiveOptions]="{ exact: true }"
+        aria-label="Settings"
+        title="Settings"
       >
         <i class="fa-solid fa-gear"></i>
         @if (sidebarExpanded()) {
@@ -78,7 +86,7 @@
     </nav>
 
     <div class="nav-bottom">
-      <button class="nav-icon" (click)="onLogout()" [disabled]="isLoggingOut()">
+      <button class="nav-icon" (click)="onLogout()" [disabled]="isLoggingOut()" aria-label="Logout" title="Logout">
         <i class="fa-solid fa-right-from-bracket"></i>
         @if (sidebarExpanded()) {
           <span class="nav-text">Logout</span>
@@ -206,21 +214,25 @@
 
         <!-- Quick Start Section -->
         <div class="quick-start-section">
-          <div class="section-header">
-            <h3 class="section-title">Quick Start</h3>
-            <p class="section-subtitle">Start a new focus session instantly</p>
-          </div>
           <div class="quick-start-card">
             <div class="quick-start-content">
-              <i class="fa-solid fa-bolt quick-start-icon"></i>
-              <div class="quick-start-info">
-                <h4>Ready to Focus?</h4>
-                <p>Start a 25-minute Pomodoro session now</p>
+              <div class="quick-start-icon-wrap">
+                <i class="fa-solid fa-bolt quick-start-icon"></i>
               </div>
-              <button class="btn-quick-start" (click)="openCreateActivityModal()">
-                <i class="fa-solid fa-play"></i>
-                Start Session
-              </button>
+              <div class="quick-start-info">
+                <h4>Start a focused session</h4>
+                <p>Jump into a 25-minute timer or let Pomo draft a study plan for any topic.</p>
+              </div>
+              <div class="quick-start-actions">
+                <button class="btn-plan-ai" type="button" (click)="smartActionWizardOpen.set(true)">
+                  <i class="fa-solid fa-wand-magic-sparkles"></i>
+                  Draft plan with Pomo
+                </button>
+                <button class="btn-quick-start" (click)="openCreateActivityModal()">
+                  <i class="fa-solid fa-play"></i>
+                  Start session
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -252,9 +264,14 @@
                     <div class="avatar-box">
                       {{ session.activityName.charAt(0).toUpperCase() }}
                     </div>
-                    <div class="time-tag">
-                      <i class="fa-regular fa-clock"></i>
-                      {{ getRelativeTime(session.completedAt) }}
+                    <div class="card-header-badges">
+                      <span class="session-status-badge" [ngClass]="getSessionStatusClass(session.status)">
+                        {{ getSessionStatusLabel(session.status) }}
+                      </span>
+                      <div class="time-tag">
+                        <i class="fa-regular fa-clock"></i>
+                        {{ getRelativeTime(session.completedAt) }}
+                      </div>
                     </div>
                   </div>
                   
@@ -280,10 +297,7 @@
           }
         </div>
 
-        <!-- Smart Action Button -->
-        <app-smart-action (actionSelected)="onSmartActionSelected($event)"></app-smart-action>
-
-        <!-- Smart Action Wizard Modal -->
+        <!-- Smart Action Wizard Modal (triggered via Pomo Assistant or Plan with AI CTA) -->
         <app-smart-action-wizard
           [open]="smartActionWizardOpen()"
           (closed)="onSmartActionWizardClosed()"

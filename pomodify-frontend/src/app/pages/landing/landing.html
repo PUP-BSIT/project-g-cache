@@ -3,13 +3,13 @@
 <main class="landing">
     <section class="hero">
         <div class="hero-left">
-            <h1 class="site-brand">POMODIFY</h1>
-            <h2 class="headline">Master Your Time<br>Amplify Your Focus.</h2>
+            <h1 class="headline">Focus in steady blocks.<br>Finish what you start.</h1>
             <p class="subtext">
-                Pomodify helps you optimize your work-rest cycles with customizable Pomodoro timers, intuitive activity tracking, and insightful progress reports. Achieve deep focus, boost productivity, and conquer your daily tasks with ease.
+                Set a Pomodoro timer, break big topics into small checklists with Pomo, and keep every session's notes in one calm workspace.
             </p>
             <div class="cta">
-                <a class="btn btn-primary" routerLink="/signup">Get Started</a>
+                <a class="btn btn-primary" routerLink="/signup">Start focusing</a>
+                <a class="btn btn-ghost" routerLink="/login">Log in</a>
             </div>
         </div>
         
@@ -31,39 +31,38 @@
     </section>
 
     <section class="feature-grid">
-    <h3 class="feature-eyebrow">Your Time. Your Flow</h3>
-    <h2 class="feature-title">Features</h2>
+    <h2 class="feature-title">Everything you need for a focused session</h2>
 
     <div class="feature-slider-container">
         <div class="feature-slider-track" [style.transform]="'translateX(' + getSlideOffset() + ')'">
             <article class="feature-box" id="activities">
-            <h4>Create and manage activities</h4>
-            <p>Users can add, edit, rename, or delete activities such as "Learn Angular" or "Study Math."</p>
-            <img src="assets/images/create_manage.png" alt="Create and manage activities" loading="lazy" decoding="async" />
+            <h4>Organize by activity</h4>
+            <p>Group your study subjects or work projects so every session adds up toward a clear goal.</p>
+            <img src="assets/images/create_manage.png" alt="Create and manage activities" loading="eager" decoding="sync" />
             </article>
 
             <article class="feature-box" id="timers">
-            <h4>Start and track Pomodoro sessions</h4>
-            <p>Set custom work and break durations, run consecutive cycles, and associate each session with an activity.</p>
-            <img src="assets/images/start_track.png" alt="Start and track sessions" loading="lazy" decoding="async" />
+            <h4>Run custom Pomodoro cycles</h4>
+            <p>Pick Classic 25/5 blocks or Freestyle intervals with live ring progress and gentle alerts.</p>
+            <img src="assets/images/start_track.png" alt="Start and track sessions" loading="eager" decoding="sync" />
             </article>
 
             <article class="feature-box" id="notes">
-            <h4>Add session notes</h4>
-            <p>After each session, jot down what you accomplished. Notes can be viewed, edited, or deleted later.</p>
-            <img src="assets/images/add_session.png" alt="Add session notes" loading="lazy" decoding="async" />
+            <h4>Capture tasks and session notes</h4>
+            <p>Check off tasks as you go, collapse finished items, and keep a hideable tip &amp; note pad right beside your timer.</p>
+            <img src="assets/images/add_session.png" alt="Add session notes" loading="eager" decoding="sync" />
             </article>
 
             <article class="feature-box" id="reports">
-            <h4>View reports and progress</h4>
-            <p>See summaries of sessions, hours per activity, and progress over time.</p>
-            <img src="assets/images/view_reports.png" alt="View reports and progress" loading="lazy" decoding="async" />
+            <h4>Track your weekly rhythm</h4>
+            <p>Review total focus hours, session history, and consistency trends across every subject.</p>
+            <img src="assets/images/view_reports.png" alt="View reports and progress" loading="eager" decoding="sync" />
             </article>
 
             <article class="feature-box" id="accounts">
-            <h4>Manage user accounts securely</h4>
-            <p>Register, log in, update your profile, and manage your account securely.</p>
-            <img src="assets/images/manage_user.png" alt="Manage user accounts" loading="lazy" decoding="async" />
+            <h4>Plan any topic with Pomo</h4>
+            <p>Tell Pomo what you want to study and get tailored Beginner and Intermediate session blueprints.</p>
+            <img src="assets/images/manage_user.png" alt="Plan study sessions with Pomo" loading="eager" decoding="sync" />
             </article>
         </div>
     </div>
@@ -81,13 +80,12 @@
 
         <section class="faq-section">
             <div class="faq-inner">
-                <h3 class="faq-eyebrow">Got questions?</h3>
-                <h2 class="faq-title">Frequently Asked Questions</h2>
+                <h2 class="faq-title">Common questions</h2>
 
                         <div class="faq-grid">
                             <div class="faq-visual">
                                 <div class="vector-card" [style.height.px]="faqVectorHeight || null">
-                                    <img src="assets/images/faqs-vector-2.png" alt="FAQ illustration" class="faq-vector" loading="lazy" decoding="async" />
+                                    <img src="assets/images/faqs-vector-2.png" alt="FAQ illustration" class="faq-vector" loading="eager" decoding="sync" />
                                 </div>
                             </div>
 

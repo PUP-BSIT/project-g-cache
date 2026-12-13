@@ -511,43 +511,33 @@ $card-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.12);
 }
 
 .summary-card {
-  background: linear-gradient(135deg, $primary-teal 0%, $primary-teal-light 100%);
-  border-radius: 12px;
-  padding: 28px;
-  box-shadow: $card-shadow;
-  transition: all 0.3s ease;
-  color: $text-white !important;
+  background: #FFFFFF;
+  border: 1px solid #DCE5E3;
+  border-radius: 14px;
+  padding: 22px 24px;
+  box-shadow: 0 1px 2px rgba(20, 38, 40, 0.04);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+  color: #142628;
   position: relative;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 
-  * {
-    color: $text-white !important;
-  }
-
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 100px;
-    height: 100px;
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 50%;
-    transform: translate(30%, -30%);
-  }
-
   &:hover {
-    transform: translateY(-4px);
-    box-shadow: $card-shadow-hover;
+    border-color: #2B7A75;
+    transform: translateY(-2px);
   }
 
   &.abandoned-card {
-    background: linear-gradient(135deg, #FF6B6B 0%, #FF8E8E 100%);
+    background: #FFFFFF;
+    border-color: #DCE5E3;
 
-    &::before {
-      background: rgba(255, 255, 255, 0.1);
+    .summary-icon {
+      background: rgba(217, 70, 50, 0.1);
+
+      i {
+        color: #D94632;
+      }
     }
   }
 }
@@ -555,76 +545,58 @@ $card-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.12);
 .summary-main {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   position: relative;
   z-index: 1;
   flex: 1;
 }
 
 .summary-icon {
-  width: 50px;
-  height: 50px;
+  width: 34px;
+  height: 34px;
   border-radius: 8px;
-  color: $text-white;
+  background: rgba(43, 122, 117, 0.1);
+  color: #2B7A75;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 16px;
   flex-shrink: 0;
   position: absolute;
-  top: 16px;
-  right: 16px;
-  transition: all 0.3s ease;
+  top: 20px;
+  right: 20px;
   z-index: 2;
 
   i {
-    font-size: 24px;
-    color: $text-white;
+    font-size: 16px;
+    color: #2B7A75;
   }
-}
-
-.summary-card:hover .summary-icon {
-  /* hover effect removed */
 }
 
 .summary-label {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
-  opacity: 0.95;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: $text-white;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #5A6F72;
 }
 
-.summary-value {
-  font-size: 42px;
-  font-weight: 700;
-  line-height: 1;
-  margin-bottom: 8px;
-  color: $text-white;
+.summary-value,
+.abandoned-value {
+  font-size: 36px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  margin-bottom: 4px;
+  color: #142628;
 }
 
 .summary-sublabel {
-  font-size: 13px;
-  opacity: 0.85;
+  font-size: 12.5px;
   margin: 0;
   margin-top: auto;
-  color: $text-white;
-}
-
-.abandoned-value {
-  font-size: 42px;
-  font-weight: 700;
-  line-height: 1;
-  margin-bottom: 8px;
-  color: $text-white;
-}
-
-.abandoned-icon {
-  i {
-    font-size: 24px;
-    color: $text-white;
-  }
+  color: #5A6F72;
 }
 
 // Period Info Section
@@ -934,7 +906,7 @@ $card-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.12);
 
 .report-middle-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   gap: 24px;
   align-items: stretch;
   margin-bottom: 24px;

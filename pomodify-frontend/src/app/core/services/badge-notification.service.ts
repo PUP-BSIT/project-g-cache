@@ -106,12 +106,20 @@ export class BadgeNotificationService {
     this.loadReadBadgeIds();
   }
 
+  private lastBadgesLoadedAt = 0;
+  private readonly BADGES_CACHE_TTL_MS = 15_000;
+
   // Fetch badges from backend and convert to notifications
-  loadBadgeNotifications(): void {
+  loadBadgeNotifications(force = false): void {
+    const now = Date.now();
+    if (!force && (this.isLoadingSignal() || (this.lastBadgesLoadedAt > 0 && (now - this.lastBadgesLoadedAt) < this.BADGES_CACHE_TTL_MS))) {
+      return;
+    }
     this.isLoadingSignal.set(true);
     
     this.badgeService.getUserBadges().subscribe({
       next: (badges) => {
+        this.lastBadgesLoadedAt = Date.now();
         const notifications: BadgeNotification[] = badges
           .sort((a, b) => new Date(b.dateAwarded).getTime() - new Date(a.dateAwarded).getTime())
           .map(badge => ({
