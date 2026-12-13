@@ -1,21 +1,37 @@
-// Firebase Messaging Service Worker
-// This handles background push notifications when the tab is closed or not focused
+// Pomodify Unified PWA + Firebase Messaging Service Worker
+// Handles offline shell caching, PWA installability, and background push notifications
 
-// Import Firebase scripts
-importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js');
-importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-messaging-compat.js');
+const CACHE_NAME = 'pomodify-pwa-v1';
+const PRECACHE_URLS = [
+  '/manifest.webmanifest',
+  '/assets/images/logo.png',
+  '/assets/images/android-chrome-192x192.png',
+  '/assets/images/android-chrome-512x512.png',
+  '/assets/sounds/bell.wav',
+  '/assets/sounds/chime.wav',
+  '/assets/sounds/digital.wav',
+  '/assets/sounds/soft.wav'
+];
 
-// Initialize Firebase in the service worker
-firebase.initializeApp({
-  apiKey: 'AIzaSyBPye4hQJ270_aL4W9v58dM5eT30dFIwrA',
-  authDomain: 'pomodify-push.firebaseapp.com',
-  projectId: 'pomodify-push',
-  storageBucket: 'pomodify-push.firebasestorage.app',
-  messagingSenderId: '277030298544',
-  appId: '1:277030298544:web:9573252da0f3e8c5512c75'
-});
+let messaging = null;
+try {
+  importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js');
+  importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-messaging-compat.js');
 
-const messaging = firebase.messaging();
+  firebase.initializeApp({
+    apiKey: 'AIzaSyBPye4hQJ270_aL4W9v58dM5eT30dFIwrA',
+    authDomain: 'pomodify-push.firebaseapp.com',
+    projectId: 'pomodify-push',
+    storageBucket: 'pomodify-push.firebasestorage.app',
+    messagingSenderId: '277030298544',
+    appId: '1:277030298544:web:9573252da0f3e8c5512c75'
+  });
+
+  messaging = firebase.messaging();
+} catch (error) {
+  // Offline or CDN blocked: keep PWA & local notifications working without crashing the SW
+  messaging = null;
+}
 
 // IndexedDB helper to check login state (since service workers can't access localStorage)
 const DB_NAME = 'pomodify-sw-db';
@@ -82,13 +98,60 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Activate immediately and claim all clients
+// Activate immediately, precache core PWA assets + sounds, and claim all clients
 self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url))))
+      .finally(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+// Network-first fetch handler for PWA installability & offline resilience
+// Bypasses API requests so auth cookies and live backend data are never cached
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/oauth2/')) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request).catch(() => caches.match('/') || caches.match('/index.html'))
+    );
+    return;
+  }
+
+  if (
+    url.pathname.startsWith('/assets/') ||
+    url.pathname === '/manifest.webmanifest'
+  ) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+  }
 });
 
 // CRITICAL: Handle push events for data-only FCM messages
@@ -229,9 +292,11 @@ function shouldShowNotification(title, body) {
 // NOTE: We handle all notifications in the 'push' event listener above.
 // This handler is kept for compatibility purposes only.
 // It should NOT show any notifications to avoid duplicates.
-messaging.onBackgroundMessage(async (payload) => {
-  // Do NOT show notification here - it's already handled by the push event listener
-});
+if (messaging) {
+  messaging.onBackgroundMessage(async (payload) => {
+    // Do NOT show notification here - it's already handled by the push event listener
+  });
+}
 
 // Handle notification clicks
 self.addEventListener('notificationclick', (event) => {

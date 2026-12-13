@@ -34,6 +34,7 @@ public class DashboardResult {
         int cyclesCompleted;
         long focusSeconds; // derived: cyclesCompleted * focusDurationSeconds
         String notePreview;
+        String status;
     }
 
     @Value

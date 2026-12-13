@@ -1,6 +1,6 @@
 
 import { Routes } from '@angular/router';
-import { authGuard, publicPageGuard } from './core/guards/auth.guard';
+import { authGuard, publicPageGuard, adminAuthGuard } from './core/guards/auth.guard';
 
 export const routes: Routes = [
   {
@@ -15,6 +15,7 @@ export const routes: Routes = [
   },
   {
     path: 'admin/dashboard',
+    canActivate: [adminAuthGuard],
     loadComponent: () => import('./pages/admin/admin-dashboard/admin-dashboard').then(m => m.AdminDashboard),
   },
   {
@@ -106,5 +107,20 @@ export const routes: Routes = [
   {
     path: 'oauth2/redirect',
     loadComponent: () => import('./pages/landing/landing').then(m => m.Landing),
+  },
+  // Friendly aliases & 404 fallback (prevents blank page / NG04002 router errors)
+  {
+    path: 'reports',
+    redirectTo: 'report',
+    pathMatch: 'full',
+  },
+  {
+    path: 'forgot-password',
+    redirectTo: 'reset-password',
+    pathMatch: 'full',
+  },
+  {
+    path: '**',
+    redirectTo: 'landing',
   },
 ];

@@ -79,13 +79,28 @@ export class Auth {
   /**
    * Fetch the current user profile from the backend (cookie-based auth)
    */
-  fetchAndStoreUserProfile(): Promise<any> {
+  private profileRequestInFlight: Promise<any> | null = null;
+  private cachedUserProfile: any = null;
+  private cachedUserProfileAt = 0;
+  private readonly PROFILE_CACHE_TTL_MS = 15_000;
+
+  fetchAndStoreUserProfile(force = false): Promise<any> {
+    const now = Date.now();
+    if (!force && this.cachedUserProfile && (now - this.cachedUserProfileAt) < this.PROFILE_CACHE_TTL_MS) {
+      return Promise.resolve(this.cachedUserProfile);
+    }
+    if (!force && this.profileRequestInFlight) {
+      return this.profileRequestInFlight;
+    }
+
     // Add Accept: application/json to ensure backend returns 401 for XHR/fetch
-    return this.http.get(API.USER.PROFILE, {
+    this.profileRequestInFlight = this.http.get(API.USER.PROFILE, {
       withCredentials: true,
       headers: { 'Accept': 'application/json' },
       context: new HttpContext().set(SKIP_REDIRECT, true)
     }).toPromise().then((user: any) => {
+      this.cachedUserProfile = user;
+      this.cachedUserProfileAt = Date.now();
       // Assume token is valid now
       this.updateTokenExpiration();
       
@@ -93,11 +108,18 @@ export class Auth {
       this.initializeFCMAfterLogin();
       
       return user;
+    }).finally(() => {
+      this.profileRequestInFlight = null;
     });
+
+    return this.profileRequestInFlight;
   }
 
   private clearAuthData(): void {
     this.tokenExpirationTime = 0;
+    this.cachedUserProfile = null;
+    this.cachedUserProfileAt = 0;
+    this.profileRequestInFlight = null;
     // Clear login state for FCM/PWA notifications
     localStorage.setItem('isLoggedIn', 'false');
     // Sync with service worker

@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, signal, inject, computed, effect, ViewChild, ElementRef, AfterViewInit, OnInit } from '@angular/core';
+import { Component, signal, inject, computed, effect, HostListener, ElementRef, AfterViewInit, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { toggleTheme } from '../../shared/theme';
@@ -7,6 +7,9 @@ import { Profile, ProfileData } from '../profile/profile';
 import { MatDialog } from '@angular/material/dialog';
 import { Auth } from '../../core/services/auth';
 import { SettingsService } from '../../core/services/settings.service';
+import { NotificationService } from '../../core/services/notification.service';
+import { FcmService } from '../../core/services/fcm.service';
+import { PwaService } from '../../core/services/pwa.service';
 import { UserProfileService } from '../../core/services/user-profile.service';
 import { Logger } from '../../core/services/logger.service';
 
@@ -18,9 +21,22 @@ import { Logger } from '../../core/services/logger.service';
   styleUrls: ['./settings.scss'],
 })
 export class Settings implements OnInit, AfterViewInit {
-  @ViewChild('soundSelect') soundSelect!: ElementRef<HTMLSelectElement>;
+  private hostEl = inject(ElementRef);
   private settingsService = inject(SettingsService);
+  private notificationService = inject(NotificationService);
+  private fcmService = inject(FcmService);
+  protected pwaService = inject(PwaService);
   private userProfileService = inject(UserProfileService);
+
+  // Custom sound dropdown state
+  protected soundDropdownOpen = signal(false);
+
+  // Notification permission & test feedback
+  protected notificationPermission = signal<NotificationPermission | 'unsupported'>(
+    this.notificationService.getPermissionStatus()
+  );
+  protected testAlertMessage = signal<string>('');
+  protected isTestingAlert = signal(false);
   
   // Profile picture from shared service - updates when profile changes
   protected profilePictureUrl = this.userProfileService.profilePictureUrl;
@@ -45,11 +61,6 @@ export class Settings implements OnInit, AfterViewInit {
       const currentSoundType = this.settings().sound.type;
       this.soundType.set(currentSoundType);
       Logger.log('Effect: Sound type synced to:', currentSoundType);
-      
-      // Update the select element directly if it exists
-      if (this.soundSelect?.nativeElement) {
-        this.soundSelect.nativeElement.value = currentSoundType;
-      }
     });
     
     // Debug: Log current settings on component init
@@ -106,13 +117,52 @@ export class Settings implements OnInit, AfterViewInit {
   // Theme state
   protected isDarkMode = signal(false);
 
-  // Sound types for dropdown
-  protected allSoundTypes = [
-    { value: 'bell', label: 'Bell' },
-    { value: 'chime', label: 'Chime' },
-    { value: 'digital', label: 'Digital Beep' },
-    { value: 'soft', label: 'Soft Ding' }
+  // Sound types for custom selector
+  protected allSoundTypes: Array<{
+    value: 'bell' | 'chime' | 'digital' | 'soft';
+    label: string;
+    hint: string;
+    icon: string;
+  }> = [
+    { value: 'bell', label: 'Bell', hint: 'Classic warm bell', icon: 'fa-bell' },
+    { value: 'chime', label: 'Chime', hint: 'Gentle melodic chime', icon: 'fa-music' },
+    { value: 'digital', label: 'Digital Beep', hint: 'Crisp electronic tone', icon: 'fa-wave-square' },
+    { value: 'soft', label: 'Soft Ding', hint: 'Subtle quiet ping', icon: 'fa-feather' }
   ];
+
+  protected selectedSoundMeta = computed(
+    () => this.allSoundTypes.find((t) => t.value === this.soundType()) ?? this.allSoundTypes[0]
+  );
+
+  protected toggleSoundDropdown(event: MouseEvent): void {
+    event.stopPropagation();
+    this.soundDropdownOpen.update((open) => !open);
+  }
+
+  protected selectSoundType(type: 'bell' | 'chime' | 'digital' | 'soft'): void {
+    this.soundDropdownOpen.set(false);
+    if (type === this.soundType()) {
+      this.settingsService.playSound(type, true);
+      return;
+    }
+    this.onSoundTypeChange(type);
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.soundDropdownOpen()) return;
+    const target = event.target as HTMLElement | null;
+    if (!target || !target.closest('.sound-picker')) {
+      this.soundDropdownOpen.set(false);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.soundDropdownOpen()) {
+      this.soundDropdownOpen.set(false);
+    }
+  }
 
   // Toggle sidebar
   protected toggleSidebar(): void {
@@ -189,19 +239,53 @@ export class Settings implements OnInit, AfterViewInit {
     this.showAutoSaveSuccess('Auto-start Pomodoros');
   }
 
+  protected previewSound(): void {
+    this.settingsService.playSound(this.soundType(), true);
+  }
+
+  protected async testNotificationAlert(): Promise<void> {
+    this.isTestingAlert.set(true);
+    this.testAlertMessage.set('');
+    try {
+      const result = await this.notificationService.testDesktopNotification();
+      this.notificationPermission.set(result.permission);
+      if (result.notificationSent) {
+        this.testAlertMessage.set('Alert sent and sound played.');
+      } else if (result.permission === 'denied') {
+        this.testAlertMessage.set('Sound played, but notifications are blocked in browser site settings.');
+      } else if (result.permission === 'unsupported') {
+        this.testAlertMessage.set('Sound played. Desktop notifications are not supported in this browser.');
+      } else if (result.permission === 'granted') {
+        this.testAlertMessage.set('Sound played. Browser allowed notifications, but OS alerts may be muted (check Do Not Disturb).');
+      } else {
+        this.testAlertMessage.set('Sound played. Allow notifications when prompted to see desktop alerts.');
+      }
+    } finally {
+      this.isTestingAlert.set(false);
+      setTimeout(() => this.testAlertMessage.set(''), 5000);
+    }
+  }
+
+  protected async installPwa(): Promise<void> {
+    await this.pwaService.promptInstall();
+  }
+
   // Other Settings Methods
-  protected toggleNotifications(): void {
+  protected async toggleNotifications(): Promise<void> {
     const currentNotifications = this.notificationsEnabled();
     const newNotificationState = !currentNotifications;
-    
+
     this.settingsService.updateSettings({ notifications: newNotificationState });
     this.showAutoSaveSuccess('Desktop Notifications');
-    
-    // If enabling notifications, initialize FCM
+
     if (newNotificationState) {
-      Logger.log('🔔 Notifications enabled - initializing FCM...');
-      // FCM will be initialized automatically when first notification is sent
-      // This is handled in the notification service
+      // Request browser permission directly inside the user click gesture
+      const permission = await this.notificationService.requestPermission();
+      this.notificationPermission.set(permission);
+      if (permission === 'granted') {
+        // Initialize FCM in the background if configured; local SW notifications work regardless
+        this.fcmService.initializeFCM().catch(() => {});
+      }
     }
   }
 
@@ -328,12 +412,6 @@ export class Settings implements OnInit, AfterViewInit {
   }
 
   ngAfterViewInit(): void {
-    // Ensure the select element shows the correct value after view init
-    if (this.soundSelect?.nativeElement) {
-      this.soundSelect.nativeElement.value = this.soundType();
-      Logger.log('AfterViewInit: Set select value to:', this.soundType());
-    }
-    
-
+    // View initialized
   }
 }

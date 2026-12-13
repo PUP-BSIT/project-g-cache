@@ -10,6 +10,7 @@ import com.pomodify.backend.domain.repository.PomodoroSessionRepository;
 import com.pomodify.backend.domain.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.*;
 import java.util.*;
@@ -24,6 +25,7 @@ public class DashboardService {
     private final PomodoroSessionRepository sessionRepository;
     private final com.pomodify.backend.application.service.BadgeService badgeService;
 
+    @Transactional(readOnly = true)
     public DashboardResult getDashboard(DashboardCommand cmd) {
         ZoneId zone = cmd.getZoneId();
         Long userId = cmd.getUserId();
@@ -102,17 +104,39 @@ public class DashboardService {
             topActivityHours = Math.round((topSeconds / 3600.0) * 10.0) / 10.0;
         }
 
-        List<DashboardResult.RecentSession> recentItems = recent.stream().map(s ->
-                DashboardResult.RecentSession.builder()
+        // Build recent sessions from both active (NOT_STARTED, IN_PROGRESS, PAUSED) and completed sessions
+        // so newly created or in-progress sessions appear immediately on the dashboard
+        Map<Long, PomodoroSession> mergedRecent = new LinkedHashMap<>();
+        if (activeSessions != null) {
+            for (PomodoroSession s : activeSessions) {
+                if (s != null && !s.isDeleted()
+                        && (s.getStatus() == null || !s.getStatus().name().equals("ABANDONED"))) {
+                    mergedRecent.put(s.getId(), s);
+                }
+            }
+        }
+        if (recent != null) {
+            for (PomodoroSession s : recent) {
+                if (s != null && !s.isDeleted()) {
+                    mergedRecent.putIfAbsent(s.getId(), s);
+                }
+            }
+        }
+
+        List<DashboardResult.RecentSession> recentItems = mergedRecent.values().stream()
+                .sorted(Comparator.comparing(this::recentTimestampOf, Comparator.nullsLast(Comparator.reverseOrder())))
+                .limit(Math.max(1, limit))
+                .map(s -> DashboardResult.RecentSession.builder()
                         .id(s.getId())
                         .activityId(s.getActivity().getId())
                         .activityName(s.getActivity().getTitle())
-                        .completedAt(s.getCompletedAt())
+                        .completedAt(recentTimestampOf(s))
                         .cyclesCompleted(s.getCyclesCompleted())
                         .focusSeconds(focusSecondsOf(s))
                         .notePreview(s.getNote() != null ? s.getNote().getContent() : null)
-                        .build()
-        ).toList();
+                        .status(s.getStatus() != null ? s.getStatus().name() : "NOT_STARTED")
+                        .build())
+                .toList();
 
         // Badges
         List<com.pomodify.backend.domain.model.UserBadge> badges = badgeService.getBadgesForUser(userId);
@@ -198,6 +222,13 @@ public class DashboardService {
                 .nextBadge(nextBadge)
                 .recentSessions(recentItems)
                 .build();
+    }
+
+    private LocalDateTime recentTimestampOf(PomodoroSession s) {
+        if (s.getCompletedAt() != null) return s.getCompletedAt();
+        if (s.getUpdatedAt() != null) return s.getUpdatedAt();
+        if (s.getStartedAt() != null) return s.getStartedAt();
+        return s.getCreatedAt();
     }
 
     private long sumFocusSeconds(List<PomodoroSession> sessions) {

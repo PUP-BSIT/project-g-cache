@@ -1,75 +1,28 @@
-/* Secondary feature slider */
+/* Secondary feature section — Studio Desk crisp paper cards */
 .feature-grid {
   max-width: 1440px;
   margin: 0 auto;
-  padding: 80px 80px 100px;
-  text-align: center;
-  font-family: 'Montserrat', sans-serif;
-  background: linear-gradient(135deg, #fafbfc 0%, #f5f8f9 50%, #fafbfc 100%);
+  padding: 76px 80px 96px;
+  text-align: left;
+  font-family: var(--font-sans);
+  background: #F5F7F6;
+  border-top: 1px solid #DCE5E3;
+  border-bottom: 1px solid #DCE5E3;
   position: relative;
   overflow: hidden;
   scroll-margin-top: 160px;
 }
 
-.feature-grid::before {
-  content: '';
-  position: absolute;
-  top: -50%;
-  right: -10%;
-  width: 500px;
-  height: 500px;
-  background: radial-gradient(circle, rgba(77, 161, 169, 0.12) 0%, rgba(90, 181, 189, 0.06) 40%, transparent 70%);
-  border-radius: 50%;
-  pointer-events: none;
-  animation: float 8s ease-in-out infinite;
-}
-
-.feature-grid::after {
-  content: '';
-  position: absolute;
-  bottom: -30%;
-  left: -10%;
-  width: 400px;
-  height: 400px;
-  background: radial-gradient(circle, rgba(77, 161, 169, 0.10) 0%, rgba(90, 181, 189, 0.05) 40%, transparent 70%);
-  border-radius: 50%;
-  pointer-events: none;
-  animation: float 10s ease-in-out infinite reverse;
-}
-
-@keyframes float {
-  0%, 100% {
-    transform: translate(0, 0) scale(1);
-  }
-  50% {
-    transform: translate(20px, 20px) scale(1.05);
-  }
-}
-
-.feature-eyebrow {
-  font-family: 'Montserrat', sans-serif;
-  color: #4DA1A9;
-  font-weight: 600;
-  font-size: 13px;
-  margin: 0 0 12px;
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  position: relative;
-  z-index: 1;
-}
-
 .feature-title {
-  font-family: 'Montserrat', sans-serif;
-  background: linear-gradient(135deg, #24425A 0%, #2d5570 50%, #24425A 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  font-weight: 700;
-  font-size: 40px;
-  margin: 0 0 56px;
+  font-family: var(--font-sans);
+  color: #142628;
+  font-weight: 800;
+  font-size: 34px;
+  letter-spacing: -0.025em;
+  max-width: 1200px;
+  margin: 0 auto 44px;
   position: relative;
   z-index: 1;
-  text-shadow: 0 2px 10px rgba(36, 66, 90, 0.1);
 }
 
 .feature-slider-container {
@@ -84,8 +37,8 @@
 .feature-slider-track {
   display: flex;
   flex-wrap: wrap;
-  gap: 30px;
-  justify-content: center;
+  gap: 24px;
+  justify-content: flex-start;
   transition: none;
   will-change: auto;
 }
@@ -97,47 +50,46 @@
 }
 
 .feature-box {
-  flex: 0 1 calc(33.333% - 20px);
+  flex: 0 1 calc(33.333% - 16px);
   min-width: 280px;
-  border: 3px solid transparent;
-  background: linear-gradient(white, white) padding-box,
-              linear-gradient(135deg, #4DA1A9 0%, #5ab5bd 50%, #4DA1A9 100%) border-box;
-  border-radius: 20px;
-  padding: 30px 25px;
-  text-align: center;
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  border: 1px solid #DCE5E3;
+  background: #FFFFFF;
+  border-radius: 14px;
+  padding: 26px 24px;
+  text-align: left;
+  transition: border-color 0.2s ease, transform 0.2s ease;
   scroll-margin-top: 160px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   box-sizing: border-box;
-  animation: fadeIn 0.6s ease-in-out;
-  box-shadow: 0 8px 32px rgba(36, 66, 90, 0.12), 0 2px 8px rgba(77, 161, 169, 0.08);
+  box-shadow: 0 1px 2px rgba(20, 38, 40, 0.04);
   position: relative;
   overflow: hidden;
+
+  &:hover {
+    border-color: #2B7A75;
+    transform: translateY(-2px);
+  }
 }
 
 /* FAQ Section */
 .faq-section {
-  max-width: 1100px;
-  margin: 40px auto 80px;
-  padding: 48px 36px;
-  background: linear-gradient(180deg, #ffffff 0%, #fbfeff 100%);
-  border-radius: 18px;
-  box-shadow: 0 12px 40px rgba(36,66,90,0.06), 0 4px 12px rgba(77,161,169,0.04);
+  max-width: 1160px;
+  margin: 56px auto 80px;
+  padding: 48px 40px;
+  background: #FFFFFF;
+  border: 1px solid #DCE5E3;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(20, 38, 40, 0.04);
 }
 .faq-inner {
-  max-width: 920px;
+  max-width: 1000px;
   margin: 0 auto;
   text-align: left;
 }
 .faq-eyebrow {
-  color: #4DA1A9;
-  font-weight: 700;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 1.8px;
-  margin: 0 0 6px;
+  display: none;
 }
 .faq-title {
   font-size: 32px;
@@ -839,70 +791,77 @@
 }
 
 .headline {
-  font-family: 'Montserrat', sans-serif;
-  font-weight: 700;
-  font-size: 46px;
-  line-height: 1.25;
-  color: #24425A;
+  font-family: var(--font-sans);
+  font-weight: 800;
+  font-size: 48px;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: #142628;
   margin: 0 0 20px;
 }
 
 .subtext {
-  margin: 0 0 36px;
-  color: #486679;
-  line-height: 1.7;
-  font-size: 15px;
-  font-family: 'Montserrat', sans-serif;
+  margin: 0 0 32px;
+  color: #5A6F72;
+  line-height: 1.65;
+  font-size: 16.5px;
+  max-width: 52ch;
+  font-family: var(--font-sans);
 }
 
 .cta {
   display: flex;
-  gap: 16px;
-  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 28px;
+  padding: 0 26px;
   min-height: 48px;
   border-radius: 10px;
-  font-family: 'Montserrat', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  font-weight: 500;
-  font-size: 16px;
+  font-family: var(--font-sans);
+  font-weight: 700;
+  font-size: 15px;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.18s ease;
 }
 
-.btn-outline {
-  border: 2px solid #d0dde6;
-  color: #24425A;
-  background: #fff;
+.btn-outline,
+a.btn-ghost,
+.btn-ghost {
+  border: 1.5px solid #DCE5E3;
+  color: #142628 !important;
+  background: #FFFFFF;
   min-width: 120px;
 }
 
-.btn-outline:hover {
-  border-color: #4DA1A9;
-  color: #4DA1A9;
+.btn-outline:hover,
+a.btn-ghost:hover,
+.btn-ghost:hover {
+  border-color: #142628;
+  background: #F5F7F6;
 }
 
 a.btn-primary,
 .btn-primary {
-  background: #4DA1A9;
+  background: #2B7A75;
   color: #ffffff !important;
-  border: 2px solid #4DA1A9;
-  min-width: 220px; /* increased width after removing duplicate login CTA */
-  padding: 0 32px; /* more horizontal padding for a prominent CTA */
+  border: 1.5px solid #2B7A75;
+  min-width: 176px;
+  padding: 0 28px;
 }
 
 a.btn-primary:hover,
 .btn-primary:hover {
-  background: #3f8c93;
-  border-color: #3f8c93;
+  background: #1F5E5A;
+  border-color: #1F5E5A;
   color: #ffffff !important;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.12);
+  transform: translateY(-1px);
 }
 
 .hero-right { 

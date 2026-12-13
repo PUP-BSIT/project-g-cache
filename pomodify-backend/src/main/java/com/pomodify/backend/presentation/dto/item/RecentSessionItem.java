@@ -15,6 +15,7 @@ public class RecentSessionItem {
     int cyclesCompleted;
     double focusHours;
     String notePreview;
+    String status;
 
 }
 

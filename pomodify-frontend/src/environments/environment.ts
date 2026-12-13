@@ -1,6 +1,6 @@
 export const environment = {
   production: false,
-  apiUrl: 'https://api.pomodify.site/api/v2',
+  apiUrl: 'http://localhost:8082/api/v2',
   useMockBackend: false,
   firebase: {
     apiKey: 'AIzaSyBPye4hQJ270_aL4W9v58dM5eT30dFIwrA',

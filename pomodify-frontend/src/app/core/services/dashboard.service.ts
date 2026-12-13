@@ -33,6 +33,7 @@ export interface RecentSession {
   completedAt: string;
   cyclesCompleted: number;
   focusHours: number;
+  status?: string;
 }
 
 @Injectable({ providedIn: 'root' })

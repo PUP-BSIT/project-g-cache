@@ -45,24 +45,38 @@ import org.springframework.web.multipart.MultipartFile;
 @Slf4j
 public class AuthController {
 
+    private boolean isSecureRequest(HttpServletRequest request) {
+        if (request == null) {
+            return true;
+        }
+        String forwardedProto = request.getHeader("X-Forwarded-Proto");
+        if (forwardedProto != null && !forwardedProto.isBlank()) {
+            return "https".equalsIgnoreCase(forwardedProto.split(",")[0].trim());
+        }
+        return request.isSecure();
+    }
+
     // Utility method for manual Set-Cookie header (matches OAuth2 handler)
     private void setAuthCookieHeaders(HttpServletResponse response, String accessToken, String refreshToken, boolean isSecure) {
-    String accessTokenCookie = String.format(
-        "accessToken=%s; Path=/; HttpOnly; SameSite=None; Max-Age=%d; Expires=%s; Secure",
-        accessToken,
-        15 * 60, // 15 minutes
-        java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(15 * 60))
-    );
-    String refreshTokenCookie = String.format(
-        "refreshToken=%s; Path=/; HttpOnly; SameSite=None; Max-Age=%d; Expires=%s; Secure",
-        refreshToken,
-        30 * 24 * 60 * 60, // 30 days
-        java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(30 * 24 * 60 * 60))
-    );
-    response.setHeader("Set-Cookie", accessTokenCookie);
-    response.addHeader("Set-Cookie", refreshTokenCookie);
-    log.info("Set-Cookie header for accessToken set (15 min)");
-    log.info("Set-Cookie header for refreshToken set (30 days)");
+        String sameSiteAndSecure = isSecure ? "SameSite=None; Secure" : "SameSite=Lax";
+        String accessTokenCookie = String.format(
+            "accessToken=%s; Path=/; HttpOnly; %s; Max-Age=%d; Expires=%s",
+            accessToken,
+            sameSiteAndSecure,
+            15 * 60, // 15 minutes
+            java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(15 * 60))
+        );
+        String refreshTokenCookie = String.format(
+            "refreshToken=%s; Path=/; HttpOnly; %s; Max-Age=%d; Expires=%s",
+            refreshToken,
+            sameSiteAndSecure,
+            30 * 24 * 60 * 60, // 30 days
+            java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(30 * 24 * 60 * 60))
+        );
+        response.setHeader("Set-Cookie", accessTokenCookie);
+        response.addHeader("Set-Cookie", refreshTokenCookie);
+        log.info("Set-Cookie header for accessToken set (15 min, secure={})", isSecure);
+        log.info("Set-Cookie header for refreshToken set (30 days, secure={})", isSecure);
     }
 
     private static final Set<String> ALLOWED_ORIGINS = Set.of(
@@ -135,14 +149,14 @@ public class AuthController {
 
     @PostMapping("/login")
     @Operation(summary = "Login with email and password")
-    public ResponseEntity<Void> login(@RequestBody @Valid LoginRequest request, HttpServletResponse response) {
+    public ResponseEntity<Void> login(@RequestBody @Valid LoginRequest request, HttpServletRequest httpRequest, HttpServletResponse response) {
         log.info("Login request received for: {}", request.email());
         LoginUserCommand command = LoginUserCommand.builder()
                 .email(request.email())
                 .password(request.password())
                 .build();
         AuthResponse authResponse = AuthMapper.toAuthResponse(authService.loginUser(command));
-        boolean isSecure = true; // Always secure in production
+        boolean isSecure = isSecureRequest(httpRequest);
         setAuthCookieHeaders(response, authResponse.accessToken(), authResponse.refreshToken(), isSecure);
         log.info("User logged in successfully: {} (tokens set as HTTP-only cookies)", request.email());
         return ResponseEntity.ok().build();
@@ -153,12 +167,15 @@ public class AuthController {
     public ResponseEntity<LogoutResponse> logout(HttpServletRequest request, HttpServletResponse response) {
         log.info("Logout request received");
         // Clear cookies using manual Set-Cookie headers
+        String sameSiteAndSecure = isSecureRequest(request) ? "SameSite=None; Secure" : "SameSite=Lax";
         String clearAccessToken = String.format(
-                "accessToken=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Expires=%s; Secure",
+                "accessToken=; Path=/; HttpOnly; %s; Max-Age=0; Expires=%s",
+                sameSiteAndSecure,
                 java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC))
         );
         String clearRefreshToken = String.format(
-                "refreshToken=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Expires=%s; Secure",
+                "refreshToken=; Path=/; HttpOnly; %s; Max-Age=0; Expires=%s",
+                sameSiteAndSecure,
                 java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC))
         );
         response.setHeader("Set-Cookie", clearAccessToken);
@@ -219,7 +236,7 @@ public class AuthController {
         AuthResponse authResponse = AuthMapper.toAuthResponse(authService.refreshTokens(command));
 
         // Set new cookies using manual Set-Cookie headers
-        boolean isSecure = true;
+        boolean isSecure = isSecureRequest(httpRequest);
         setAuthCookieHeaders(response, authResponse.accessToken(), authResponse.refreshToken(), isSecure);
 
         log.info("Tokens refreshed successfully");
@@ -403,9 +420,14 @@ public class AuthController {
                     .body(null);
         }
         log.info("/users/me request received for user with email: {}", email);
-        UserResponse userResponse = UserMapper.toUserResponse(authService.getCurrentUser(email));
-        log.info("Current user retrieved successfully");
-        return ResponseEntity.ok(userResponse);
+        try {
+            UserResponse userResponse = UserMapper.toUserResponse(authService.getCurrentUser(email));
+            log.info("Current user retrieved successfully");
+            return ResponseEntity.ok(userResponse);
+        } catch (IllegalArgumentException e) {
+            log.warn("No user found for JWT subject '{}': {}", email, e.getMessage());
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(null);
+        }
     }
 
         // ──────────────── Email Verification ────────────────

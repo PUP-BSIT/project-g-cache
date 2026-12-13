@@ -77,7 +77,7 @@
       </div>
       <div class="header-right">
         <div class="user-profile">
-          <button class="profile-btn" (click)="openProfileModal()">
+          <button class="profile-btn" (click)="openProfileModal()" aria-label="Open profile" title="Profile">
             <img [src]="profilePictureUrl()" alt="Profile" class="profile-avatar" />
           </button>
         </div>
@@ -101,8 +101,7 @@
     <div class="settings-container">
       <!-- Full-Width Row-Based Layout -->
       <div class="settings-header">
-        <h1 class="settings-title">Preferences</h1>
-        <p class="settings-subtitle">Customize your Pomodify experience</p>
+        <p class="settings-subtitle">Manage your alerts, timer behavior, appearance, and account data.</p>
         <!-- Desktop Inline Badge (hidden on mobile via CSS) -->
         @if (autoSaveStatus() === 'saving' || autoSaveStatus() === 'saved') {
           <div class="save-badge" [class.saving]="autoSaveStatus() === 'saving'" [class.saved]="autoSaveStatus() === 'saved'">
@@ -135,14 +134,35 @@
           <div class="section-content">
             <div class="setting-row">
               <div class="setting-info">
-                <h3 class="setting-label">Desktop Notifications</h3>
-                <p class="setting-description">Show notifications when tab is closed</p>
+                <div class="setting-label-row">
+                  <h3 class="setting-label">Desktop Notifications</h3>
+                  @if (notificationPermission() === 'granted') {
+                    <span class="permission-pill granted">Allowed</span>
+                  } @else if (notificationPermission() === 'denied') {
+                    <span class="permission-pill denied">Blocked in browser</span>
+                  }
+                </div>
+                <p class="setting-description">Show alerts when a focus or break phase finishes</p>
+                @if (testAlertMessage()) {
+                  <p class="test-alert-feedback">{{ testAlertMessage() }}</p>
+                }
               </div>
-              <div class="toggle-switch">
-                <input type="checkbox" id="notifications-toggle" class="toggle-input" 
-                       [checked]="notificationsEnabled()" 
-                       (change)="toggleNotifications()">
-                <label for="notifications-toggle" class="toggle-label"></label>
+              <div class="setting-inline-actions">
+                <button
+                  type="button"
+                  class="btn-test-alert"
+                  (click)="testNotificationAlert()"
+                  [disabled]="isTestingAlert()"
+                  title="Send a test desktop notification and play sound">
+                  <i class="fa-solid fa-bell"></i>
+                  <span>{{ isTestingAlert() ? 'Testing...' : 'Test alert' }}</span>
+                </button>
+                <div class="toggle-switch">
+                  <input type="checkbox" id="notifications-toggle" class="toggle-input" aria-label="Enable notifications"
+                         [checked]="notificationsEnabled()"
+                         (change)="toggleNotifications()">
+                  <label for="notifications-toggle" class="toggle-label"></label>
+                </div>
               </div>
             </div>
 
@@ -152,7 +172,7 @@
                 <p class="setting-description">Play sound when timer completes</p>
               </div>
               <div class="toggle-switch">
-                <input type="checkbox" id="sound-toggle" class="toggle-input" 
+                <input type="checkbox" id="sound-toggle" class="toggle-input" aria-label="Enable sound" 
                        [checked]="soundEnabled()" 
                        (change)="toggleSound()">
                 <label for="sound-toggle" class="toggle-label"></label>
@@ -165,15 +185,55 @@
                   <h3 class="setting-label">Sound Type</h3>
                   <p class="setting-description">Choose notification sound</p>
                 </div>
-                <div class="setting-control">
-                  <select class="sound-select" 
-                          #soundSelect
-                          [ngModel]="soundType()"
-                          (ngModelChange)="onSoundTypeChange($event)">
-                    @for (type of allSoundTypes; track type.value) {
-                      <option [value]="type.value" [disabled]="type.value === soundType()">{{ type.label }}</option>
+                <div class="setting-control setting-inline-actions sound-control-group">
+                  <div class="sound-picker" [class.open]="soundDropdownOpen()">
+                    <button
+                      type="button"
+                      class="sound-picker-trigger"
+                      aria-haspopup="listbox"
+                      [attr.aria-expanded]="soundDropdownOpen()"
+                      aria-label="Choose notification sound"
+                      (click)="toggleSoundDropdown($event)">
+                      <span class="sound-picker-value">
+                        <i class="fa-solid" [ngClass]="selectedSoundMeta().icon"></i>
+                        <span>{{ selectedSoundMeta().label }}</span>
+                      </span>
+                      <i class="fa-solid fa-chevron-down sound-picker-chevron"></i>
+                    </button>
+
+                    @if (soundDropdownOpen()) {
+                      <div class="sound-picker-menu" role="listbox" aria-label="Notification sound options">
+                        @for (type of allSoundTypes; track type.value) {
+                          <button
+                            type="button"
+                            role="option"
+                            class="sound-picker-option"
+                            [class.selected]="type.value === soundType()"
+                            [attr.aria-selected]="type.value === soundType()"
+                            (click)="selectSoundType(type.value)">
+                            <span class="sound-option-icon">
+                              <i class="fa-solid" [ngClass]="type.icon"></i>
+                            </span>
+                            <span class="sound-option-copy">
+                              <span class="sound-option-label">{{ type.label }}</span>
+                              <span class="sound-option-hint">{{ type.hint }}</span>
+                            </span>
+                            @if (type.value === soundType()) {
+                              <i class="fa-solid fa-check sound-option-check"></i>
+                            }
+                          </button>
+                        }
+                      </div>
                     }
-                  </select>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-test-alert"
+                    (click)="previewSound()"
+                    title="Preview selected sound">
+                    <i class="fa-solid fa-volume-high"></i>
+                    <span>Preview</span>
+                  </button>
                 </div>
               </div>
 
@@ -218,6 +278,32 @@
                 </div>
               </div>
             </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label-row">
+                  <h3 class="setting-label">Install App (PWA)</h3>
+                  @if (pwaService.isInstalled()) {
+                    <span class="permission-pill granted">Installed</span>
+                  } @else if (pwaService.swReady()) {
+                    <span class="permission-pill ready">Offline ready</span>
+                  }
+                </div>
+                <p class="setting-description">Install Pomodify on your desktop or home screen for standalone focus sessions</p>
+              </div>
+              <div class="setting-inline-actions">
+                @if (pwaService.canInstall()) {
+                  <button type="button" class="btn-install-pwa" (click)="installPwa()">
+                    <i class="fa-solid fa-download"></i>
+                    <span>Install app</span>
+                  </button>
+                } @else if (pwaService.isInstalled()) {
+                  <span class="pwa-status-text">Running as app</span>
+                } @else {
+                  <span class="pwa-status-text">Use browser menu to install</span>
+                }
+              </div>
+            </div>
           </div>
         </div>
 
@@ -240,7 +326,7 @@
                 <p class="setting-description">Automatically start break timer after focus phase completes</p>
               </div>
               <div class="toggle-switch">
-                <input type="checkbox" id="auto-start-breaks-toggle" class="toggle-input" 
+                <input type="checkbox" id="auto-start-breaks-toggle" class="toggle-input" aria-label="Auto-start breaks" 
                        [checked]="autoStartBreaks()" 
                        (change)="toggleAutoStartBreaks()">
                 <label for="auto-start-breaks-toggle" class="toggle-label"></label>
@@ -253,7 +339,7 @@
                 <p class="setting-description">Automatically start focus timer after break phase completes</p>
               </div>
               <div class="toggle-switch">
-                <input type="checkbox" id="auto-start-pomodoros-toggle" class="toggle-input" 
+                <input type="checkbox" id="auto-start-pomodoros-toggle" class="toggle-input" aria-label="Auto-start pomodoros" 
                        [checked]="autoStartPomodoros()" 
                        (change)="toggleAutoStartPomodoros()">
                 <label for="auto-start-pomodoros-toggle" class="toggle-label"></label>
